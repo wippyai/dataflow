@@ -104,6 +104,37 @@ function methods:_owned_workflow(dataflow_id)
     return workflow, nil
 end
 
+local function handler_authority(self, handler)
+    if type(handler) ~= "string" or handler == "" then
+        return errors.new({ kind = errors.INVALID, message = "A Dataflow owner handler ID is required" })
+    end
+    if self._scope:evaluate(self._actor, "dataflow.retention", handler) ~= "allow" then
+        return errors.new({ kind = errors.PERMISSION_DENIED, message = "Dataflow retention permission is required" })
+    end
+end
+
+function methods:list_finished(handler, after, limit)
+    local err = handler_authority(self, handler)
+    if err then return nil, err end
+    limit = limit or 100
+    if type(limit) ~= "number" or limit < 1 or limit > 1000 or limit % 1 ~= 0
+        or (after ~= nil and (type(after) ~= "string" or after == "")) then
+        return nil, errors.new({ kind = errors.INVALID, message = "Invalid Dataflow retention page" })
+    end
+    return self._deps.dataflow_repo.list_finished(handler, after, limit)
+end
+
+function methods:delete_finished(dataflow_id, handler)
+    if type(dataflow_id) ~= "string" or dataflow_id == "" then
+        return nil, errors.new({ kind = errors.INVALID, message = "A Dataflow ID is required" })
+    end
+    if handler ~= nil then
+        local err = handler_authority(self, handler)
+        if err then return nil, err end
+    end
+    return self._deps.dataflow_repo.delete_finished(dataflow_id, self._actor_id, handler)
+end
+
 function methods:_ensure_workflow_context(workflow)
     if type(workflow) ~= "table" then return nil, "workflow is required" end
     if has_actor_context(workflow.actor_context) then

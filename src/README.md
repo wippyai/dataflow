@@ -53,6 +53,21 @@ The library runs under the calling execution frame. Its declared modules/imports
 
 The binding defaults to an empty import map and `refresh_perms` defaults to false. With either absent, capture and resolution make no provider calls and existing snapshot frames retain their actor/policy reconstruction behavior. Enabling both also covers existing frames: `authority_context` is absent, and the host uses the existing actor metadata to resolve any stored credential restriction or returns an error if it cannot preserve it. No schema migration or stored-data rewrite occurs. A host keeps its resolver and refresh setting enabled while frames containing its restriction contexts remain runnable; disabling either refuses those frames instead of discarding their saved restrictions.
 
+## Finished workflow deletion
+
+`client:delete_finished(id)` removes a terminal root and its terminal descendants,
+including durable inputs, outputs, commits, and nodes. The creator can call it.
+An already absent root succeeds. An active member or a node reference from
+another family prevents deletion.
+
+A host with the `dataflow.retention` permission on a handler ID can call
+`client:list_finished(handler, after, limit)` for a page of finished
+root IDs ordered by ID. Pass the last ID as `after` to continue. The host checks
+its own references before calling `client:delete_finished(id, handler)`.
+Dataflow matches the persisted `resume_handler` metadata or, when absent, the
+completion function.
+Each deletion commits one whole family. Diagnostic retention remains independent.
+
 ## Workflow failure details
 
 `client:execute` keeps the failure message in `result.error` and the `WorkflowFailed` error message. The optional `error_details` array appears in both the result and the error's details. Each record identifies its node and error. Routed errors also retain the original `node_error` alongside the transformed `error`, preserving the declared output shape. The orchestrator persists these details and includes them in its existing completion hook.
