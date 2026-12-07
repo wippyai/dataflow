@@ -375,7 +375,7 @@ entries:
   - name: retention_enabled
     kind: ns.requirement
     meta:
-      description: "Enable the optional native dataflow diagnostic retention service on this host."
+      description: "Enable the optional native Dataflow retention service on this host."
     default: false
     targets:
       - entry: userspace.dataflow.retention:service
@@ -390,10 +390,19 @@ entries:
       - entry: userspace.dataflow.env:diagnostic_retention_days
         path: .default
 
+  - name: finished_retention_days
+    kind: ns.requirement
+    meta:
+      description: "Days to keep finished Dataflow families without an owner handler; 0 disables family deletion."
+    default: "0"
+    targets:
+      - entry: userspace.dataflow.env:finished_retention_days
+        path: .default
+
   - name: retention_interval_seconds
     kind: ns.requirement
     meta:
-      description: "Seconds between diagnostic retention passes (60..86400)."
+      description: "Seconds between retention passes (60..86400)."
     default: "3600"
     targets:
       - entry: userspace.dataflow.env:retention_interval_seconds
@@ -402,7 +411,7 @@ entries:
   - name: retention_batch_size
     kind: ns.requirement
     meta:
-      description: "Maximum diagnostic candidates per transaction (1..1000)."
+      description: "Maximum diagnostic rows or finished roots per candidate page (1..1000)."
     default: "500"
     targets:
       - entry: userspace.dataflow.env:retention_batch_size

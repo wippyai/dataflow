@@ -1,4 +1,5 @@
 local time = require("time")
+local dataflow_repo = require("dataflow_repo")
 
 local M = {}
 
@@ -9,14 +10,18 @@ local TERMINAL = "('completed','failed','cancelled','terminated')"
 function M.validate(options)
     options = options or {}
     local days = tonumber(options.days or 0)
+    local finished_days = tonumber(options.finished_days or 0)
     local batch = tonumber(options.batch_size or 500)
     if not days or days < 0 or days > 36500 or days % 1 ~= 0 then
         return nil, "retention days must be an integer from 0 (disabled) to 36500"
     end
+    if not finished_days or finished_days < 0 or finished_days > 36500 or finished_days % 1 ~= 0 then
+        return nil, errors.new({ kind = errors.INVALID, message = "finished retention days must be an integer from 0 (disabled) to 36500" })
+    end
     if not batch or batch < 1 or batch > 1000 or batch % 1 ~= 0 then
         return nil, "retention batch_size must be an integer from 1 to 1000"
     end
-    return { days = days, batch_size = batch, dry_run = options.dry_run == true }
+    return { days = days, finished_days = finished_days, batch_size = batch, dry_run = options.dry_run == true }
 end
 
 local function rebind(query, postgres)
@@ -25,9 +30,10 @@ local function rebind(query, postgres)
     return (query:gsub("%?", function() i = i + 1; return "$" .. i end))
 end
 
-local function read_page(query, table_name, key, predicate, index, postgres, cutoff, limit, after)
-    local age = postgres and "created_at" or "julianday(created_at)"
-    local cursor_age = postgres and "CAST(created_at AS text)" or age
+local function read_page(query, table_name, key, predicate, index, postgres, cutoff, limit, after, age_column)
+    age_column = age_column or "created_at"
+    local age = postgres and age_column or "julianday(" .. age_column .. ")"
+    local cursor_age = postgres and "CAST(" .. age_column .. " AS text)" or age
     local boundary = postgres and "CAST(? AS timestamp)" or "julianday(?)"
     local source = postgres and table_name or (table_name .. " INDEXED BY " .. index)
     local select = "SELECT " .. key .. " AS id, dataflow_id, " .. cursor_age .. " AS age FROM " .. source
@@ -38,11 +44,13 @@ local function read_page(query, table_name, key, predicate, index, postgres, cut
 
     -- Separate the tied and later age seeks for SQLite expression indexes.
     local cursor_bound = postgres and "CAST(? AS timestamp)" or "?"
-    local rows = query(select .. age .. " = " .. cursor_bound .. " AND " .. key .. " > ? ORDER BY " .. key .. " LIMIT ?",
+    local rows, tie_err = query(select .. age .. " = " .. cursor_bound .. " AND " .. key .. " > ? ORDER BY " .. key .. " LIMIT ?",
         { after.age, after.id, limit })
+    if tie_err then return nil, tie_err end
     if #rows == limit then return rows end
-    local later = query(select .. age .. " > " .. cursor_bound .. " AND " .. age .. " < " .. boundary
+    local later, later_err = query(select .. age .. " > " .. cursor_bound .. " AND " .. age .. " < " .. boundary
         .. " ORDER BY " .. age .. "," .. key .. " LIMIT ?", { after.age, cutoff, limit - #rows })
+    if later_err then return nil, later_err end
     for _, row in ipairs(later) do rows[#rows + 1] = row end
     return rows
 end
@@ -93,15 +101,25 @@ end
 function M.run(db, options, yield_batch)
     local config, err = M.validate(options)
     if not config then return nil, err end
-    local stats: { [string]: any } = { enabled = config.days > 0, days = config.days, data = 0, commits = 0,
-        data_candidates = 0, commit_candidates = 0, dry_run = config.dry_run }
+    local stats: { [string]: any } = { enabled = config.days > 0 or config.finished_days > 0, days = config.days,
+        finished_days = config.finished_days, data = 0, commits = 0, finished = 0,
+        data_candidates = 0, commit_candidates = 0, finished_candidates = 0, dry_run = config.dry_run }
     if not stats.enabled then return stats end
     local dialect, type_err = db:type()
-    if type_err then return nil, tostring(type_err) end
+    if type_err then return nil, type_err end
     local postgres = tostring(dialect) == "postgres"
-    if not postgres and tostring(dialect) ~= "sqlite" then return nil, "unsupported retention database" end
-    local cutoff = time.now():add(-config.days * 24 * time.HOUR):format(time.RFC3339)
+    if not postgres and tostring(dialect) ~= "sqlite" then
+        return nil, errors.new({ kind = errors.INVALID, message = "Unsupported retention database" })
+    end
+    local now = time.now()
+    local cutoff = now:add(-config.days * 24 * time.HOUR):format(time.RFC3339)
     local delay = postgres and "1ms" or "20ms"
+
+    local function pause()
+        if yield_batch then return yield_batch(delay) ~= false end
+        time.sleep(delay)
+        return true
+    end
 
     local function transaction(fn)
         local tx, begin_err = db:begin()
@@ -179,19 +197,41 @@ function M.run(db, options, yield_batch)
             end)
             if #rows < config.batch_size then return true end
             after = rows[#rows]
-            if yield_batch then
-                if yield_batch(delay) == false then return false end
-            else
-                time.sleep(delay)
-            end
+            if not pause() then return false end
         end
     end
 
-    local ok, failure = pcall(function()
-        if not scan("dataflow_data", "data_id", "type IN " .. DIAGNOSTICS, "idx_diagnostic_data_age", "data", "data_candidates") then return end
-        scan("dataflow_commits", "commit_id", "op_id IS NOT NULL", "idx_diagnostic_commit_age", "commits", "commit_candidates")
-    end)
-    if not ok then return nil, tostring(failure) end
+    if config.days > 0 then
+        local ok, completed = pcall(function()
+            return scan("dataflow_data", "data_id", "type IN " .. DIAGNOSTICS, "idx_diagnostic_data_age", "data", "data_candidates")
+                and scan("dataflow_commits", "commit_id", "op_id IS NOT NULL", "idx_diagnostic_commit_age", "commits", "commit_candidates")
+        end)
+        if not ok then return nil, completed end
+        if not completed then return stats end
+    end
+    if config.finished_days > 0 then
+        local finished_cutoff = now:add(-config.finished_days * 24 * time.HOUR):format(time.RFC3339)
+        local predicate = dataflow_repo.unowned_finished_predicate(postgres)
+        local function query(statement, params)
+            return (db :: any):query(rebind(statement, postgres), params)
+        end
+        local after
+        while true do
+            local rows, page_err = read_page(query, "dataflows", "dataflow_id", predicate,
+                "idx_dataflows_unowned_finished_age", postgres, finished_cutoff, config.batch_size, after, "updated_at")
+            if page_err then return nil, errors.wrap(page_err, "List expired Dataflow roots") end
+            for _, row in ipairs(rows) do
+                local eligible, delete_err = dataflow_repo.expire_finished(db, dialect, row.id, finished_cutoff, config.dry_run)
+                if delete_err then return nil, errors.wrap(delete_err, "Expire finished Dataflow family") end
+                if eligible then
+                    stats.finished_candidates = stats.finished_candidates + 1
+                    if not config.dry_run then stats.finished = stats.finished + 1 end
+                end
+            end
+            if #rows < config.batch_size or not pause() then break end
+            after = rows[#rows]
+        end
+    end
     return stats
 end
 

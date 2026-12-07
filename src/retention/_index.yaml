@@ -4,9 +4,11 @@ entries:
   - name: sweeper
     kind: library.lua
     meta:
-      comment: Bounded diagnostic retention for terminal workflow families; preserves durable results and evidence.
+      comment: Paged diagnostic retention and expiry of finished Dataflow families without an owner handler.
     source: file://sweeper.lua
     modules: [time]
+    imports:
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
 
   - name: sweeper_test
     kind: function.lua
@@ -26,10 +28,11 @@ entries:
       type: test
       suite: FinishedWorkflowRetention
     source: file://finished_workflow_test.lua
-    modules: [sql, uuid, security, json]
+    modules: [sql, uuid, security, json, time]
     imports:
       test: wippy.test:test
       client: userspace.dataflow:client
+      sweeper: userspace.dataflow.retention:sweeper
     method: run_tests
 
   - name: process
@@ -43,7 +46,7 @@ entries:
   - name: service
     kind: process.service
     meta:
-      comment: Native opt-in diagnostic retention, configured through Dataflow dependency parameters.
+      comment: Native opt-in retention, configured through Dataflow dependency parameters.
     process: userspace.dataflow.retention:process
     host: app:processes
     lifecycle:

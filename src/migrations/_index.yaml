@@ -240,6 +240,19 @@ entries:
       migration: wippy.migration:migration
     method: migrate
 
+  - name: 13_finished_unowned_age
+    kind: function.lua
+    meta:
+      type: migration
+      description: Index unowned finished roots by age for paged retention.
+      depends_on: [ns:wippy.migration, userspace.dataflow.migrations:12_finished_workflow_handler]
+      target_db: app:db
+      timestamp: "2026-12-07T15:00:00Z"
+    source: file://13_finished_unowned_age.lua
+    imports:
+      migration: wippy.migration:migration
+    method: migrate
+
   - name: migration_10_test
     kind: function.lua
     meta:

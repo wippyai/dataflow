@@ -2,7 +2,9 @@ local sql = require("sql")
 local uuid = require("uuid")
 local security = require("security")
 local json = require("json")
+local time = require("time")
 local client = require("client")
+local sweeper = require("sweeper")
 local test = require("test")
 
 local STAMP = "2000-01-01T00:00:00Z"
@@ -19,11 +21,11 @@ local function define_tests()
             test.is_nil(err)
         end
 
-        local function seed(status, actor, handler, parent, resume_handler)
+        local function seed(status, actor, handler, parent, resume_handler, updated_at)
             local id = uuid.v7()
             local metadata = assert(json.encode({ on_complete = handler, resume_handler = resume_handler, run_id = id }))
             insert("dataflows", { dataflow_id = id, parent_dataflow_id = parent, actor_id = actor,
-                type = "workflow", status = status, metadata = metadata, created_at = STAMP, updated_at = STAMP })
+                type = "workflow", status = status, metadata = metadata, created_at = STAMP, updated_at = updated_at or STAMP })
             ids[#ids + 1] = id
             local node = uuid.v7()
             insert("dataflow_nodes", { node_id = node, dataflow_id = id, type = "func", status = status,
@@ -53,7 +55,7 @@ local function define_tests()
 
         after_each(function()
             for i = #ids, 1, -1 do
-                for _, name in ipairs({"dataflow_data", "dataflow_commits", "dataflow_nodes", "dataflows"}) do
+                for _, name in ipairs({"dataflow_wakes", "dataflow_activations", "dataflow_data", "dataflow_commits", "dataflow_nodes", "dataflows"}) do
                     local _, err = sql.builder.delete(name):where("dataflow_id = ?", ids[i]):run_with(db):exec()
                     test.is_nil(err)
                 end
@@ -128,6 +130,86 @@ local function define_tests()
             test.is_true(errors.is(err, errors.CONFLICT))
             assert_rows(root, 1)
             assert_rows(live, 1)
+        end)
+
+        it("keeps whole-family expiry off by default and at zero", function()
+            local root = seed("completed", "other-owner")
+            for _, options in ipairs({ { days = 30 }, { days = 30, finished_days = "0" } }) do
+                local _, err = sweeper.run(db, options)
+                test.is_nil(err)
+                assert_rows(root, 1)
+            end
+        end)
+
+        it("drains stale unowned families across pages and resumes after yielding to cancellation", function()
+            local recent = time.now():format(time.RFC3339)
+            local oldest = "1999-01-01T00:00:00Z"
+            local blocked = seed("failed", "other-owner", nil, nil, nil, oldest)
+            local active_child = seed("waiting", "other-owner", nil, blocked)
+            local fresh_family = seed("completed", "other-owner", nil, nil, nil, oldest)
+            local fresh_child = seed("completed", "other-owner", nil, fresh_family, nil, recent)
+            local referenced, referenced_node = seed("failed", "other-owner", nil, nil, nil, oldest)
+            local running, running_node = seed("running", "other-owner")
+            local _, link_err = db:execute("UPDATE dataflow_nodes SET parent_node_id=$1 WHERE node_id=$2",
+                { referenced_node, running_node })
+            test.is_nil(link_err)
+            local keep = { blocked, active_child, fresh_family, fresh_child, referenced, running,
+                seed("completed", "other-owner", callback), seed("completed", "other-owner", nil, nil, callback),
+                (seed("completed", "other-owner", nil, nil, nil, recent)) }
+            local stale = {}
+            for _, status in ipairs({ "completed", "failed", "cancelled", "terminated", "completed", "failed", "cancelled" }) do
+                stale[#stale + 1] = seed(status, "other-owner")
+            end
+            local child = seed("completed", "other-owner", nil, stale[1])
+            local grandchild = seed("completed", "other-owner", nil, child)
+            insert("dataflow_wakes", { dataflow_id = grandchild, wake_key = "test", wake_at = STAMP })
+            insert("dataflow_activations", { dataflow_id = grandchild, generation = 1, desired_active = false,
+                requested_at = STAMP, updated_at = STAMP })
+            local options = { finished_days = "30", batch_size = 3 }
+
+            local pages = 0
+            local stopped, stop_err = sweeper.run(db, options, function()
+                pages = pages + 1
+                return pages < 2
+            end)
+            test.is_nil(stop_err)
+            test.eq(stopped.finished, 3)
+
+            local yields = 0
+            local drained, drain_err = sweeper.run(db, options, function()
+                yields = yields + 1
+                return true
+            end)
+            test.is_nil(drain_err)
+            test.eq(drained.finished, 4)
+            test.eq(yields, 2)
+            for _, id in ipairs(stale) do assert_rows(id, 0) end
+            assert_rows(child, 0)
+            assert_rows(grandchild, 0)
+            for _, name in ipairs({ "dataflow_wakes", "dataflow_activations" }) do
+                local rows, err = sql.builder.select("COUNT(*) AS n"):from(name)
+                    :where("dataflow_id = ?", grandchild):run_with(db):query()
+                test.is_nil(err)
+                test.eq(tonumber(rows[1].n), 0, name)
+            end
+            for _, id in ipairs(keep) do assert_rows(id, 1) end
+
+            local again, again_err = sweeper.run(db, options)
+            test.is_nil(again_err)
+            test.eq(again.finished, 0)
+        end)
+
+        it("counts eligible finished families in a dry run and leaves them intact", function()
+            local root = seed("completed", "other-owner")
+            local child = seed("failed", "other-owner", nil, root)
+            local _, validation_err = sweeper.validate({ finished_days = -1 })
+            test.is_true(errors.is(validation_err, errors.INVALID))
+            local stats, err = sweeper.run(db, { finished_days = 30, batch_size = 1, dry_run = true })
+            test.is_nil(err)
+            test.eq(stats.finished_candidates, 1)
+            test.eq(stats.finished, 0)
+            assert_rows(root, 1)
+            assert_rows(child, 1)
         end)
     end)
 end
