@@ -124,7 +124,7 @@ no new automatic policy/evaluator calls or loop thresholds.
 [releases-page]: https://github.com/wippyai/dataflow/releases
 [packcli]: https://github.com/wippyai/wippy-releases/releases
 [modules-registry]: https://modules.wippy.ai
-# Optional diagnostic retention
+# Optional Dataflow retention
 
 The host can enable native cleanup through its `wippy/dataflow` dependency:
 
@@ -134,6 +134,8 @@ parameters:
     value: true
   - name: userspace.dataflow:diagnostic_retention_days
     value: "30"
+  - name: userspace.dataflow:finished_retention_days
+    value: "30"
   - name: userspace.dataflow:retention_interval_seconds
     value: "300"
   - name: userspace.dataflow:retention_batch_size
@@ -141,15 +143,17 @@ parameters:
 ```
 
 `retention_enabled` defaults to `false`: the optional process service does not
-start until the host enables it. The other defaults are 30 days, 3600 seconds,
-and 500 rows per table per batch. Setting days to `0` also disables deletion.
+start until the host enables it. Diagnostics default to 30 days and finished
+family deletion defaults to `0` days (off). Set either window to `0` to disable
+that cleanup. The service defaults to a 3600-second interval and 500 candidates
+per page.
 Days accept integers 0–36500, intervals 60–86400 seconds, and batches 1–1000.
 The service uses the host's existing `target_db` and `process_host` bindings.
 
 When upgrading a populated database, drain Dataflow writers before applying
-migrations 10 and 11. Each migration builds one index in its own transaction.
+migrations 10, 11, and 13. Each migration builds one index in its own transaction.
 These index builds can block writes on both PostgreSQL and SQLite, including
-when the retention service is disabled. Resume writers after both complete.
+when the retention service is disabled. Resume writers after the migrations complete.
 
 Cleanup starts 30 seconds after service startup. Each pass steps through the
 oldest diagnostics with a fixed cutoff and waits the configured interval after
@@ -173,12 +177,19 @@ intermediate `cycle.state`, `cycle.function_result`, `node.input`, `node.yield`,
 `node.yield.result`, and `parallel.progress` records. It preserves pending commits,
 flow and node summaries, flow inputs/outputs, node results/outputs, observations,
 actions, and evidence. Full diagnostic replay of pruned old flows is no longer
-available. This is **diagnostic retention**, not deletion of durable application
-records or all workflow history. PostgreSQL autovacuum makes deleted space
+available. PostgreSQL autovacuum makes deleted space
 reusable; the service does not run disruptive `VACUUM FULL` operations.
 
+With a positive `finished_retention_days`, the same service also deletes entire
+families, including durable inputs and results. Every member must be terminal
+and last updated before the cutoff. Roots with a `resume_handler` or
+`on_complete` handler stay under their owner's deletion policy. The service
+checks each family using the same transaction as the owner's finished-family
+delete, preserves families with external node references, and continues through
+full candidate pages before waiting for the next pass.
+
 For an administrative preview, call the library
-`userspace.dataflow.retention:sweeper.run(db, {days=30, batch_size=1000, dry_run=true})`
+`userspace.dataflow.retention:sweeper.run(db, {days=30, finished_days=30, batch_size=1000, dry_run=true})`
 with an authorized database handle. The library is not a public HTTP endpoint.
 
 ## Stable request prefix

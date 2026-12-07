@@ -24,6 +24,11 @@ local function handler_field(dialect)
     return "(CASE WHEN json_valid(metadata) THEN COALESCE(json_extract(metadata,'$.resume_handler'),json_extract(metadata,'$.on_complete')) END)"
 end
 
+function dataflow_repo.unowned_finished_predicate(postgres)
+    return "parent_dataflow_id IS NULL AND status IN " .. FINISHED .. " AND "
+        .. handler_field(postgres and "postgres" or "sqlite") .. " IS NULL"
+end
+
 function dataflow_repo.list_finished(handler, after, limit)
     local db, open_err = sql.get(DB_RESOURCE)
     if open_err or not db then
@@ -46,7 +51,7 @@ function dataflow_repo.list_finished(handler, after, limit)
     return rows
 end
 
-local function delete_family(tx, dialect, id, actor_id, handler)
+local function delete_family(tx, dialect, id, actor_id, handler, retention)
     local postgres = dialect == sql.type.POSTGRES or dialect == "postgres"
     if not postgres then
         local _, lock_err = tx:execute("UPDATE dataflows SET updated_at=updated_at WHERE dataflow_id=$1", { id })
@@ -56,21 +61,30 @@ local function delete_family(tx, dialect, id, actor_id, handler)
         .. " AS handler FROM dataflows WHERE dataflow_id=$1" .. (postgres and " FOR UPDATE" or ""), { id })
     if root_err then return nil, root_err end
     local root = roots[1]
-    if not root then return true end
-    if root.actor_id ~= actor_id and (handler == nil or root.handler ~= handler) then
+    if not root then return retention == nil end
+    if retention then
+        if root.handler ~= nil or root.parent_dataflow_id ~= nil then return false end
+    elseif root.actor_id ~= actor_id and (handler == nil or root.handler ~= handler) then
         return nil, errors.new({ kind = errors.PERMISSION_DENIED, message = "Dataflow owner differs" })
     end
     if root.parent_dataflow_id ~= nil then
         return nil, errors.new({ kind = errors.INVALID, message = "Delete a Dataflow family by its root" })
     end
 
-    local family_query = FAMILY .. "SELECT f.dataflow_id, f.status IN " .. FINISHED ..
-        " AS finished FROM family JOIN dataflows f ON f.dataflow_id=family.id ORDER BY f.dataflow_id"
-    local family, family_err = tx:query(family_query .. (postgres and " FOR UPDATE OF f" or ""), { id })
+    local eligible = "f.status IN " .. FINISHED
+    local params = { id }
+    if retention then
+        eligible = eligible .. (postgres and " AND f.updated_at < CAST($2 AS timestamp)"
+            or " AND julianday(f.updated_at) < julianday($2)")
+        params[2] = retention.cutoff
+    end
+    local family_query = FAMILY .. "SELECT f.dataflow_id, " .. eligible
+        .. " AS eligible FROM family JOIN dataflows f ON f.dataflow_id=family.id ORDER BY f.dataflow_id"
+    local family, family_err = tx:query(family_query .. (postgres and " FOR UPDATE OF f" or ""), params)
     if family_err then return nil, family_err end
     if postgres then
         -- A child can commit while the lock query waits on its parent.
-        local current, current_err = tx:query(family_query, { id })
+        local current, current_err = tx:query(family_query, params)
         if current_err then return nil, current_err end
         if #current ~= #family then
             return nil, errors.new({ kind = errors.CONFLICT, retryable = true, message = "Dataflow family changed" })
@@ -78,7 +92,8 @@ local function delete_family(tx, dialect, id, actor_id, handler)
         family = current
     end
     for _, member in ipairs(family) do
-        if member.finished ~= true and member.finished ~= 1 then
+        if member.eligible ~= true and member.eligible ~= 1 then
+            if retention then return false end
             return nil, errors.new({ kind = errors.CONFLICT, retryable = true, message = "Dataflow family is active" })
         end
     end
@@ -100,9 +115,11 @@ local function delete_family(tx, dialect, id, actor_id, handler)
     LIMIT 1]], { id })
     if external_err then return nil, external_err end
     if external[1] then
+        if retention then return false end
         return nil, errors.new({ kind = errors.CONFLICT, retryable = true,
             message = "Another Dataflow references nodes in the family" })
     end
+    if retention and retention.dry_run then return true end
 
     -- Explicitly remove dependents for SQLite hosts with foreign keys disabled.
     for _, name in ipairs({ "dataflow_wakes", "dataflow_activations", "dataflow_commits", "dataflow_data",
@@ -113,6 +130,33 @@ local function delete_family(tx, dialect, id, actor_id, handler)
     return true
 end
 
+local function delete_in_transaction(db, dialect, id, actor_id, handler, retention)
+    local tx, begin_err = (db :: any):begin()
+    if begin_err or not tx then
+        return nil, begin_err or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow transaction is unavailable" })
+    end
+    if retention and (dialect == sql.type.POSTGRES or dialect == "postgres") then
+        local _, timeout_err = tx:execute("SET LOCAL lock_timeout = '2s'")
+        if timeout_err then
+            tx:rollback()
+            return nil, timeout_err
+        end
+        _, timeout_err = tx:execute("SET LOCAL statement_timeout = '30s'")
+        if timeout_err then
+            tx:rollback()
+            return nil, timeout_err
+        end
+    end
+    local deleted, delete_err = delete_family(tx, dialect, id, actor_id, handler, retention)
+    if delete_err then
+        tx:rollback()
+        return nil, delete_err
+    end
+    local _, commit_err = tx:commit()
+    if commit_err then return nil, errors.wrap(commit_err, "Commit Dataflow delete") end
+    return deleted
+end
+
 function dataflow_repo.delete_finished(id, actor_id, handler)
     local db, open_err = sql.get(DB_RESOURCE)
     if open_err or not db then
@@ -120,21 +164,13 @@ function dataflow_repo.delete_finished(id, actor_id, handler)
     end
     local dialect, type_err = db:type()
     if type_err then db:release(); return nil, type_err end
-    local tx, begin_err = (db :: any):begin()
-    if begin_err or not tx then
-        db:release()
-        return nil, begin_err or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow transaction is unavailable" })
-    end
-    local deleted, delete_err = delete_family(tx, dialect, id, actor_id, handler)
-    if delete_err then
-        tx:rollback()
-        db:release()
-        return nil, delete_err
-    end
-    local _, commit_err = tx:commit()
+    local deleted, delete_err = delete_in_transaction(db, dialect, id, actor_id, handler)
     db:release()
-    if commit_err then return nil, errors.wrap(commit_err, "Commit Dataflow delete") end
-    return deleted
+    return deleted, delete_err
+end
+
+function dataflow_repo.expire_finished(db, dialect, id, cutoff, dry_run)
+    return delete_in_transaction(db, dialect, id, nil, nil, { cutoff = cutoff, dry_run = dry_run })
 end
 
 local function has_actor_context(value)

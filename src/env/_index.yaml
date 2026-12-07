@@ -41,6 +41,11 @@ entries:
     storage: userspace.dataflow.env:memory
     default: "30"
 
+  - name: finished_retention_days
+    kind: env.variable
+    storage: userspace.dataflow.env:memory
+    default: "0"
+
   - name: retention_interval_seconds
     kind: env.variable
     storage: userspace.dataflow.env:memory

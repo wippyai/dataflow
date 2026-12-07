@@ -66,7 +66,9 @@ root IDs ordered by ID. Pass the last ID as `after` to continue. The host checks
 its own references before calling `client:delete_finished(id, handler)`.
 Dataflow matches the persisted `resume_handler` metadata or, when absent, the
 completion function.
-Each deletion commits one whole family. Diagnostic retention remains independent.
+Each deletion commits one whole family. The optional retention service uses the
+same deletion for terminal families past `finished_retention_days` whose root
+has no owner handler. Diagnostic retention has its own window.
 
 ## Workflow failure details
 
