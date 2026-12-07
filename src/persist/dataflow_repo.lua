@@ -7,6 +7,111 @@ local DB_RESOURCE = "app:db"
 
 local dataflow_repo = {}
 
+local FINISHED = "('completed','failed','cancelled','terminated')"
+local FAMILY = [[WITH RECURSIVE family(id) AS (
+    SELECT dataflow_id FROM dataflows WHERE dataflow_id=$1
+    UNION ALL SELECT child.dataflow_id FROM family
+    JOIN dataflows child ON child.parent_dataflow_id=family.id
+) ]]
+
+local function callback_field(dialect)
+    if dialect == sql.type.POSTGRES or dialect == "postgres" then return "(metadata->>'on_complete')" end
+    return "(CASE WHEN json_valid(metadata) THEN json_extract(metadata,'$.on_complete') END)"
+end
+
+function dataflow_repo.list_finished(on_complete, after, limit)
+    local db, open_err = sql.get(DB_RESOURCE)
+    if open_err or not db then
+        return nil, open_err or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow database is unavailable" })
+    end
+    local dialect, type_err = db:type()
+    if type_err then db:release(); return nil, type_err end
+    local callback = callback_field(dialect)
+    local statement = "SELECT dataflow_id FROM dataflows WHERE parent_dataflow_id IS NULL AND status IN "
+        .. FINISHED .. " AND " .. callback .. "=$1"
+    local rows, query_err
+    if after then
+        rows, query_err = db:query(statement .. " AND dataflow_id>$2 ORDER BY dataflow_id LIMIT $3",
+            { on_complete, after, limit })
+    else
+        rows, query_err = db:query(statement .. " ORDER BY dataflow_id LIMIT $2", { on_complete, limit })
+    end
+    db:release()
+    if query_err then return nil, errors.wrap(query_err, "List finished Dataflows") end
+    return rows
+end
+
+local function delete_family(tx, dialect, id, actor_id, on_complete)
+    local postgres = dialect == sql.type.POSTGRES or dialect == "postgres"
+    if not postgres then
+        local _, lock_err = tx:execute("UPDATE dataflows SET updated_at=updated_at WHERE dataflow_id=$1", { id })
+        if lock_err then return nil, lock_err end
+    end
+    local roots, root_err = tx:query("SELECT actor_id,parent_dataflow_id," .. callback_field(dialect)
+        .. " AS callback FROM dataflows WHERE dataflow_id=$1" .. (postgres and " FOR UPDATE" or ""), { id })
+    if root_err then return nil, root_err end
+    local root = roots[1]
+    if not root then return true end
+    if (on_complete ~= nil and root.callback ~= on_complete)
+        or (on_complete == nil and root.actor_id ~= actor_id) then
+        return nil, errors.new({ kind = errors.PERMISSION_DENIED, message = "Dataflow owner differs" })
+    end
+    if root.parent_dataflow_id ~= nil then
+        return nil, errors.new({ kind = errors.INVALID, message = "Delete a Dataflow family by its root" })
+    end
+
+    local family_query = FAMILY .. "SELECT f.dataflow_id, f.status IN " .. FINISHED ..
+        " AS finished FROM family JOIN dataflows f ON f.dataflow_id=family.id ORDER BY f.dataflow_id"
+    local family, family_err = tx:query(family_query .. (postgres and " FOR UPDATE OF f" or ""), { id })
+    if family_err then return nil, family_err end
+    if postgres then
+        -- A child can commit while the lock query waits on its parent.
+        local current, current_err = tx:query(family_query, { id })
+        if current_err then return nil, current_err end
+        if #current ~= #family then
+            return nil, errors.new({ kind = errors.CONFLICT, retryable = true, message = "Dataflow family changed" })
+        end
+        family = current
+    end
+    for _, member in ipairs(family) do
+        if member.finished ~= true and member.finished ~= 1 then
+            return nil, errors.new({ kind = errors.CONFLICT, retryable = true, message = "Dataflow family is active" })
+        end
+    end
+
+    -- Explicitly remove dependents for SQLite hosts with foreign keys disabled.
+    for _, name in ipairs({ "dataflow_wakes", "dataflow_activations", "dataflow_commits", "dataflow_data",
+        "dataflow_nodes", "dataflows" }) do
+        local _, err = tx:execute(FAMILY .. "DELETE FROM " .. name .. " WHERE dataflow_id IN (SELECT id FROM family)", { id })
+        if err then return nil, errors.wrap(err, "Delete finished rows from " .. name) end
+    end
+    return true
+end
+
+function dataflow_repo.delete_finished(id, actor_id, on_complete)
+    local db, open_err = sql.get(DB_RESOURCE)
+    if open_err or not db then
+        return nil, open_err or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow database is unavailable" })
+    end
+    local dialect, type_err = db:type()
+    if type_err then db:release(); return nil, type_err end
+    local tx, begin_err = db:begin()
+    if begin_err or not tx then
+        db:release()
+        return nil, begin_err or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow transaction is unavailable" })
+    end
+    local deleted, delete_err = delete_family(tx, dialect, id, actor_id, on_complete)
+    if delete_err then
+        tx:rollback()
+        db:release()
+        return nil, delete_err
+    end
+    local _, commit_err = tx:commit()
+    db:release()
+    if commit_err then return nil, errors.wrap(commit_err, "Commit Dataflow delete") end
+    return deleted
+end
+
 local function has_actor_context(value)
     return (type(value) == "string" and value ~= "") or
         (type(value) == "table" and next(value) ~= nil)

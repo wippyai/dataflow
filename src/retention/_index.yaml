@@ -20,6 +20,18 @@ entries:
       sweeper: userspace.dataflow.retention:sweeper
     method: run_tests
 
+  - name: finished_workflow_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: FinishedWorkflowRetention
+    source: file://finished_workflow_test.lua
+    modules: [sql, uuid, security, json]
+    imports:
+      test: wippy.test:test
+      client: userspace.dataflow:client
+    method: run_tests
+
   - name: process
     kind: process.lua
     source: file://service.lua

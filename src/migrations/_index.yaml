@@ -227,6 +227,19 @@ entries:
       migration: wippy.migration:migration
     method: migrate
 
+  - name: 12_finished_workflow_callback
+    kind: function.lua
+    meta:
+      type: migration
+      description: Index finished roots by completion callback for owner-driven retention.
+      depends_on: [ns:wippy.migration, userspace.dataflow.migrations:11_diagnostic_commit_age]
+      target_db: app:db
+      timestamp: "2026-12-07T00:00:00Z"
+    source: file://12_finished_workflow_callback.lua
+    imports:
+      migration: wippy.migration:migration
+    method: migrate
+
   - name: migration_10_test
     kind: function.lua
     meta:
