@@ -31,10 +31,10 @@ function dataflow_repo.list_finished(on_complete, after, limit)
         .. FINISHED .. " AND " .. callback .. "=$1"
     local rows, query_err
     if after then
-        rows, query_err = db:query(statement .. " AND dataflow_id>$2 ORDER BY dataflow_id LIMIT $3",
+        rows, query_err = (db :: any):query(statement .. " AND dataflow_id>$2 ORDER BY dataflow_id LIMIT $3",
             { on_complete, after, limit })
     else
-        rows, query_err = db:query(statement .. " ORDER BY dataflow_id LIMIT $2", { on_complete, limit })
+        rows, query_err = (db :: any):query(statement .. " ORDER BY dataflow_id LIMIT $2", { on_complete, limit })
     end
     db:release()
     if query_err then return nil, errors.wrap(query_err, "List finished Dataflows") end
@@ -95,7 +95,7 @@ function dataflow_repo.delete_finished(id, actor_id, on_complete)
     end
     local dialect, type_err = db:type()
     if type_err then db:release(); return nil, type_err end
-    local tx, begin_err = db:begin()
+    local tx, begin_err = (db :: any):begin()
     if begin_err or not tx then
         db:release()
         return nil, begin_err or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow transaction is unavailable" })
