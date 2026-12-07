@@ -323,7 +323,7 @@ entries:
         path: ".meta.target_db"
       - entry: userspace.dataflow.migrations:11_diagnostic_commit_age
         path: ".meta.target_db"
-      - entry: userspace.dataflow.migrations:12_finished_workflow_callback
+      - entry: userspace.dataflow.migrations:12_finished_workflow_handler
         path: ".meta.target_db"
       - entry: userspace.dataflow.runner:overseer.service
         path: ".lifecycle.depends_on +="

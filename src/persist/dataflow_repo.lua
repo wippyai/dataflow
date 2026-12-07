@@ -19,46 +19,46 @@ local HAS_ACTIVE_DESCENDANT = [[EXISTS (WITH RECURSIVE descendants(id,status) AS
     JOIN dataflows child ON child.parent_dataflow_id=descendants.id
 ) SELECT 1 FROM descendants WHERE status IS NULL OR status NOT IN ]] .. FINISHED .. ")"
 
-local function callback_field(dialect)
-    if dialect == sql.type.POSTGRES or dialect == "postgres" then return "(metadata->>'on_complete')" end
-    return "(CASE WHEN json_valid(metadata) THEN json_extract(metadata,'$.on_complete') END)"
+local function handler_field(dialect)
+    if dialect == sql.type.POSTGRES or dialect == "postgres" then return "(COALESCE(metadata->>'resume_handler',metadata->>'on_complete'))" end
+    return "(CASE WHEN json_valid(metadata) THEN COALESCE(json_extract(metadata,'$.resume_handler'),json_extract(metadata,'$.on_complete')) END)"
 end
 
-function dataflow_repo.list_finished(on_complete, after, limit)
+function dataflow_repo.list_finished(handler, after, limit)
     local db, open_err = sql.get(DB_RESOURCE)
     if open_err or not db then
         return nil, open_err or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow database is unavailable" })
     end
     local dialect, type_err = db:type()
     if type_err then db:release(); return nil, type_err end
-    local callback = callback_field(dialect)
+    local handler_column = handler_field(dialect)
     local statement = "SELECT dataflow_id FROM dataflows root WHERE parent_dataflow_id IS NULL AND status IN "
-        .. FINISHED .. " AND " .. callback .. "=$1 AND NOT " .. HAS_ACTIVE_DESCENDANT
+        .. FINISHED .. " AND " .. handler_column .. "=$1 AND NOT " .. HAS_ACTIVE_DESCENDANT
     local rows, query_err
     if after then
         rows, query_err = (db :: any):query(statement .. " AND dataflow_id>$2 ORDER BY dataflow_id LIMIT $3",
-            { on_complete, after, limit })
+            { handler, after, limit })
     else
-        rows, query_err = (db :: any):query(statement .. " ORDER BY dataflow_id LIMIT $2", { on_complete, limit })
+        rows, query_err = (db :: any):query(statement .. " ORDER BY dataflow_id LIMIT $2", { handler, limit })
     end
     db:release()
     if query_err then return nil, errors.wrap(query_err, "List finished Dataflows") end
     return rows
 end
 
-local function delete_family(tx, dialect, id, actor_id, on_complete)
+local function delete_family(tx, dialect, id, actor_id, handler)
     local postgres = dialect == sql.type.POSTGRES or dialect == "postgres"
     if not postgres then
         local _, lock_err = tx:execute("UPDATE dataflows SET updated_at=updated_at WHERE dataflow_id=$1", { id })
         if lock_err then return nil, lock_err end
     end
-    local roots, root_err = tx:query("SELECT actor_id,parent_dataflow_id," .. callback_field(dialect)
-        .. " AS callback FROM dataflows WHERE dataflow_id=$1" .. (postgres and " FOR UPDATE" or ""), { id })
+    local roots, root_err = tx:query("SELECT actor_id,parent_dataflow_id," .. handler_field(dialect)
+        .. " AS handler FROM dataflows WHERE dataflow_id=$1" .. (postgres and " FOR UPDATE" or ""), { id })
     if root_err then return nil, root_err end
     local root = roots[1]
     if not root then return true end
-    if (on_complete ~= nil and root.callback ~= on_complete)
-        or (on_complete == nil and root.actor_id ~= actor_id) then
+    if (handler ~= nil and root.handler ~= handler)
+        or (handler == nil and root.actor_id ~= actor_id) then
         return nil, errors.new({ kind = errors.PERMISSION_DENIED, message = "Dataflow owner differs" })
     end
     if root.parent_dataflow_id ~= nil then
@@ -93,7 +93,7 @@ local function delete_family(tx, dialect, id, actor_id, on_complete)
     return true
 end
 
-function dataflow_repo.delete_finished(id, actor_id, on_complete)
+function dataflow_repo.delete_finished(id, actor_id, handler)
     local db, open_err = sql.get(DB_RESOURCE)
     if open_err or not db then
         return nil, open_err or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow database is unavailable" })
@@ -105,7 +105,7 @@ function dataflow_repo.delete_finished(id, actor_id, on_complete)
         db:release()
         return nil, begin_err or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow transaction is unavailable" })
     end
-    local deleted, delete_err = delete_family(tx, dialect, id, actor_id, on_complete)
+    local deleted, delete_err = delete_family(tx, dialect, id, actor_id, handler)
     if delete_err then
         tx:rollback()
         db:release()

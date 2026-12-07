@@ -104,35 +104,35 @@ function methods:_owned_workflow(dataflow_id)
     return workflow, nil
 end
 
-local function callback_authority(self, on_complete)
-    if type(on_complete) ~= "string" or on_complete == "" then
-        return errors.new({ kind = errors.INVALID, message = "A completion function ID is required" })
+local function handler_authority(self, handler)
+    if type(handler) ~= "string" or handler == "" then
+        return errors.new({ kind = errors.INVALID, message = "A Dataflow owner handler ID is required" })
     end
-    if self._scope:evaluate(self._actor, "dataflow.retention", on_complete) ~= "allow" then
+    if self._scope:evaluate(self._actor, "dataflow.retention", handler) ~= "allow" then
         return errors.new({ kind = errors.PERMISSION_DENIED, message = "Dataflow retention permission is required" })
     end
 end
 
-function methods:list_finished(on_complete, after, limit)
-    local err = callback_authority(self, on_complete)
+function methods:list_finished(handler, after, limit)
+    local err = handler_authority(self, handler)
     if err then return nil, err end
     limit = limit or 100
     if type(limit) ~= "number" or limit < 1 or limit > 1000 or limit % 1 ~= 0
         or (after ~= nil and (type(after) ~= "string" or after == "")) then
         return nil, errors.new({ kind = errors.INVALID, message = "Invalid Dataflow retention page" })
     end
-    return self._deps.dataflow_repo.list_finished(on_complete, after, limit)
+    return self._deps.dataflow_repo.list_finished(handler, after, limit)
 end
 
-function methods:delete_finished(dataflow_id, on_complete)
+function methods:delete_finished(dataflow_id, handler)
     if type(dataflow_id) ~= "string" or dataflow_id == "" then
         return nil, errors.new({ kind = errors.INVALID, message = "A Dataflow ID is required" })
     end
-    if on_complete ~= nil then
-        local err = callback_authority(self, on_complete)
+    if handler ~= nil then
+        local err = handler_authority(self, handler)
         if err then return nil, err end
     end
-    return self._deps.dataflow_repo.delete_finished(dataflow_id, self._actor_id, on_complete)
+    return self._deps.dataflow_repo.delete_finished(dataflow_id, self._actor_id, handler)
 end
 
 function methods:_ensure_workflow_context(workflow)

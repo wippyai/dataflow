@@ -59,11 +59,12 @@ The binding defaults to an empty import map and `refresh_perms` defaults to fals
 including durable inputs, outputs, commits, and nodes. The creator can call it.
 An already absent root succeeds, and an active member prevents the deletion.
 
-A host with the `dataflow.retention` permission on a completion function ID can
-call `client:list_finished(on_complete, after, limit)` for a page of finished
+A host with the `dataflow.retention` permission on a handler ID can call
+`client:list_finished(handler, after, limit)` for a page of finished
 root IDs ordered by ID. Pass the last ID as `after` to continue. The host checks
-its own references before calling `client:delete_finished(id, on_complete)`.
-Dataflow checks the persisted completion function before authorizing deletion.
+its own references before calling `client:delete_finished(id, handler)`.
+Dataflow matches the persisted `resume_handler` metadata or, when absent, the
+completion function.
 Each deletion commits one whole family. Diagnostic retention remains independent.
 
 ## Workflow failure details

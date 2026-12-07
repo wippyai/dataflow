@@ -19,9 +19,9 @@ local function define_tests()
             test.is_nil(err)
         end
 
-        local function seed(status, actor, handler, parent)
+        local function seed(status, actor, handler, parent, resume_handler)
             local id = uuid.v7()
-            local metadata = assert(json.encode({ on_complete = handler, run_id = id }))
+            local metadata = assert(json.encode({ on_complete = handler, resume_handler = resume_handler, run_id = id }))
             insert("dataflows", { dataflow_id = id, parent_dataflow_id = parent, actor_id = actor,
                 type = "workflow", status = status, metadata = metadata, created_at = STAMP, updated_at = STAMP })
             ids[#ids + 1] = id
@@ -88,7 +88,8 @@ local function define_tests()
 
         it("drains a callback owner backlog over multiple pages and preserves other and live workflows", function()
             local stale = {}
-            for i = 1, 7 do stale[i] = seed("completed", "other-owner", callback) end
+            for i = 1, 6 do stale[i] = seed("completed", "other-owner", callback) end
+            stale[7] = seed("completed", "other-owner", nil, nil, callback)
             local live = seed("running", "other-owner", callback)
             local blocked = seed("failed", "other-owner", callback)
             local live_child = seed("waiting", "other-owner", nil, blocked)
