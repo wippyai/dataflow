@@ -31,7 +31,7 @@ local function define_tests()
             insert("dataflow_commits", { commit_id = uuid.v7(), dataflow_id = id, payload = "{}", created_at = STAMP })
             insert("dataflow_data", { data_id = uuid.v7(), dataflow_id = id, node_id = node,
                 type = "node.result", content = "durable evidence", created_at = STAMP })
-            return id
+            return id, node
         end
 
         local function assert_rows(id, expected)
@@ -62,7 +62,7 @@ local function define_tests()
         end)
 
         it("deletes a terminal family and all its rows with an idempotent owner call", function()
-            local root = seed("failed", owner, callback)
+            local root = seed("failed", owner)
             local child = seed("completed", owner, nil, root)
             local live = seed("running", owner, callback)
             local other = seed("completed", "other-owner", callback)
@@ -77,7 +77,7 @@ local function define_tests()
                 test.is_nil(deleted)
                 test.is_true(errors.is(err, errors.CONFLICT))
             end
-            local deleted, err = cli:delete_finished(root)
+            local deleted, err = cli:delete_finished(root, callback)
             test.is_nil(err)
             test.is_true(deleted)
             test.is_true((cli:delete_finished(root)))
@@ -114,6 +114,20 @@ local function define_tests()
             assert_rows(blocked, 1)
             assert_rows(live_child, 1)
             assert_rows(unrelated, 1)
+        end)
+
+        it("preserves a live flow that references a node in a finished family", function()
+            local root, root_node = seed("completed", owner)
+            local live, live_node = seed("running", owner)
+            local _, link_err = db:execute("UPDATE dataflow_nodes SET parent_node_id=$1 WHERE node_id=$2",
+                { root_node, live_node })
+            test.is_nil(link_err)
+
+            local deleted, err = cli:delete_finished(root)
+            test.is_nil(deleted)
+            test.is_true(errors.is(err, errors.CONFLICT))
+            assert_rows(root, 1)
+            assert_rows(live, 1)
         end)
     end)
 end

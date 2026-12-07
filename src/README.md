@@ -57,7 +57,8 @@ The binding defaults to an empty import map and `refresh_perms` defaults to fals
 
 `client:delete_finished(id)` removes a terminal root and its terminal descendants,
 including durable inputs, outputs, commits, and nodes. The creator can call it.
-An already absent root succeeds, and an active member prevents the deletion.
+An already absent root succeeds. An active member or a node reference from
+another family prevents deletion.
 
 A host with the `dataflow.retention` permission on a handler ID can call
 `client:list_finished(handler, after, limit)` for a page of finished

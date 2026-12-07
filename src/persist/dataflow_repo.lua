@@ -57,8 +57,7 @@ local function delete_family(tx, dialect, id, actor_id, handler)
     if root_err then return nil, root_err end
     local root = roots[1]
     if not root then return true end
-    if (handler ~= nil and root.handler ~= handler)
-        or (handler == nil and root.actor_id ~= actor_id) then
+    if root.actor_id ~= actor_id and (handler == nil or root.handler ~= handler) then
         return nil, errors.new({ kind = errors.PERMISSION_DENIED, message = "Dataflow owner differs" })
     end
     if root.parent_dataflow_id ~= nil then
@@ -82,6 +81,27 @@ local function delete_family(tx, dialect, id, actor_id, handler)
         if member.finished ~= true and member.finished ~= 1 then
             return nil, errors.new({ kind = errors.CONFLICT, retryable = true, message = "Dataflow family is active" })
         end
+    end
+
+    if postgres then
+        -- Lock nodes before checking outside references that could cascade.
+        local _, lock_err = tx:query(FAMILY .. [[SELECT 1 FROM family
+            JOIN dataflow_nodes n ON n.dataflow_id=family.id ORDER BY n.node_id FOR UPDATE OF n]], { id })
+        if lock_err then return nil, lock_err end
+    end
+    local external, external_err = tx:query(FAMILY .. [[, family_nodes(id) AS (
+        SELECT n.node_id FROM family JOIN dataflow_nodes n ON n.dataflow_id=family.id
+    )
+    SELECT 1 FROM family_nodes p JOIN dataflow_nodes n ON n.parent_node_id=p.id
+        WHERE n.dataflow_id NOT IN (SELECT id FROM family)
+    UNION ALL
+    SELECT 1 FROM family_nodes p JOIN dataflow_data d ON d.node_id=p.id
+        WHERE d.dataflow_id NOT IN (SELECT id FROM family)
+    LIMIT 1]], { id })
+    if external_err then return nil, external_err end
+    if external[1] then
+        return nil, errors.new({ kind = errors.CONFLICT, retryable = true,
+            message = "Another Dataflow references nodes in the family" })
     end
 
     -- Explicitly remove dependents for SQLite hosts with foreign keys disabled.
