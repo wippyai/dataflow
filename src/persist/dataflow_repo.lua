@@ -13,6 +13,11 @@ local FAMILY = [[WITH RECURSIVE family(id) AS (
     UNION ALL SELECT child.dataflow_id FROM family
     JOIN dataflows child ON child.parent_dataflow_id=family.id
 ) ]]
+local HAS_ACTIVE_DESCENDANT = [[EXISTS (WITH RECURSIVE descendants(id,status) AS (
+    SELECT dataflow_id,status FROM dataflows WHERE parent_dataflow_id=root.dataflow_id
+    UNION ALL SELECT child.dataflow_id,child.status FROM descendants
+    JOIN dataflows child ON child.parent_dataflow_id=descendants.id
+) SELECT 1 FROM descendants WHERE status IS NULL OR status NOT IN ]] .. FINISHED .. ")"
 
 local function callback_field(dialect)
     if dialect == sql.type.POSTGRES or dialect == "postgres" then return "(metadata->>'on_complete')" end
@@ -27,8 +32,8 @@ function dataflow_repo.list_finished(on_complete, after, limit)
     local dialect, type_err = db:type()
     if type_err then db:release(); return nil, type_err end
     local callback = callback_field(dialect)
-    local statement = "SELECT dataflow_id FROM dataflows WHERE parent_dataflow_id IS NULL AND status IN "
-        .. FINISHED .. " AND " .. callback .. "=$1"
+    local statement = "SELECT dataflow_id FROM dataflows root WHERE parent_dataflow_id IS NULL AND status IN "
+        .. FINISHED .. " AND " .. callback .. "=$1 AND NOT " .. HAS_ACTIVE_DESCENDANT
     local rows, query_err
     if after then
         rows, query_err = (db :: any):query(statement .. " AND dataflow_id>$2 ORDER BY dataflow_id LIMIT $3",

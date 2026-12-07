@@ -90,6 +90,8 @@ local function define_tests()
             local stale = {}
             for i = 1, 7 do stale[i] = seed("completed", "other-owner", callback) end
             local live = seed("running", "other-owner", callback)
+            local blocked = seed("failed", "other-owner", callback)
+            local live_child = seed("waiting", "other-owner", nil, blocked)
             local unrelated = seed("completed", "other-owner", callback .. "-unrelated")
             local denied, denied_err = cli:delete_finished(unrelated, callback)
             test.is_nil(denied)
@@ -108,6 +110,8 @@ local function define_tests()
             end
             for _, id in ipairs(stale) do assert_rows(id, 0) end
             assert_rows(live, 1)
+            assert_rows(blocked, 1)
+            assert_rows(live_child, 1)
             assert_rows(unrelated, 1)
         end)
     end)
