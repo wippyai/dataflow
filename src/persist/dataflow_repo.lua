@@ -223,12 +223,18 @@ function dataflow_repo.get(dataflow_id)
     return parse_dataflow_metadata(dataflows_data[1])
 end
 
-function dataflow_repo.get_by_user(dataflow_id, actor_id)
-    if not dataflow_id or dataflow_id == "" then return nil, "Workflow ID is required" end
-    if not actor_id or actor_id == "" then return nil, "Actor ID is required" end
+function dataflow_repo.get_by_user(dataflow_id: string, actor_id: string): (any?, error?)
+    if not dataflow_id or dataflow_id == "" then
+        return nil, errors.new({ kind = errors.INVALID, message = "Workflow ID is required" })
+    end
+    if not actor_id or actor_id == "" then
+        return nil, errors.new({ kind = errors.INVALID, message = "Actor ID is required" })
+    end
 
-    local db, err_db = get_db()
-    if err_db then return nil, err_db end
+    local db, err_db = sql.get(DB_RESOURCE)
+    if err_db or not db then
+        return nil, err_db or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow database is unavailable" })
+    end
 
     local query = sql.builder.select(
             "dataflow_id", "parent_dataflow_id", "actor_id", "actor_context",
@@ -245,10 +251,12 @@ function dataflow_repo.get_by_user(dataflow_id, actor_id)
     local dataflows_data, err_query = executor:query()
     db:release()
 
-    if err_query then return nil, "Failed to get dataflow: " .. err_query end
-    if not dataflows_data or #dataflows_data == 0 then return nil, "Workflow not found or access denied" end
+    if err_query then return nil, err_query end
+    if not dataflows_data or #dataflows_data == 0 then
+        return nil, errors.new({ kind = errors.NOT_FOUND, message = "Workflow not found or access denied" })
+    end
 
-    return parse_dataflow_metadata(dataflows_data[1])
+    return parse_dataflow_metadata(dataflows_data[1]), nil
 end
 
 function dataflow_repo.capture_context_if_empty(dataflow_id, actor_id, actor_context)
