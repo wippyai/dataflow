@@ -308,7 +308,7 @@ local function restore_retry_record(saved: any)
     local in_flight, wait_until, last_error = saved.in_flight, saved.wait_until, saved.last_error
     if (in_flight ~= nil and type(in_flight) ~= "boolean") or
        (wait_until ~= nil and type(wait_until) ~= "string") or
-       (last_error ~= nil and type(last_error) ~= "table") then
+       (last_error ~= nil and (type(last_error) ~= "table" or type(last_error.message) ~= "string")) then
         return nil
     end
 
@@ -324,7 +324,7 @@ local function execute_call(n, config, normalized, input_data)
         record = restore_retry_record(saved)
         if not record then
             return nil, n:fail({code = "INVALID_RETRY_STATE", message = "Stored function retry state is invalid"},
-                "Invalid function retry state")
+                "Invalid function retry state", {func_retry = false})
         end
     end
     local outcome = nil

@@ -67,6 +67,24 @@ local function define_tests()
             test.eq(#output, 1)
             test.eq(output[1].key, "error")
             test.eq(decode(output[1].content).code, "INVALID_RETRY_STATE")
+            local node = node_reader.with_dataflow(id):with_nodes(node_id):one()
+            test.is_false(node.metadata.func_retry)
+            test.eq(#rows(id, consts.DATA_TYPE.NODE_YIELD, node_id), 0)
+        end)
+
+        it("fails a malformed retry deadline without creating a timer", function()
+            local c, id, node_id = create({retry_policy = {}}, {value = "must not execute"}, {func_retry = {
+                attempt = 1, first_attempt_at = time.now():unix_nano() / time.MILLISECOND,
+                in_flight = false, wait_until = "not a deadline",
+            }})
+            finish(c, id)
+            local output = rows(id, consts.DATA_TYPE.WORKFLOW_OUTPUT)
+            test.eq(#output, 1)
+            test.eq(output[1].key, "error")
+            test.eq(decode(output[1].content).code, "RETRY_WAIT_FAILED")
+            local node = node_reader.with_dataflow(id):with_nodes(node_id):one()
+            test.eq(node.status, consts.STATUS.COMPLETED_FAILURE)
+            test.is_false(node.metadata.func_retry)
             test.eq(#rows(id, consts.DATA_TYPE.NODE_YIELD, node_id), 0)
         end)
 

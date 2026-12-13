@@ -42,8 +42,9 @@ local function define_tests()
                 state.now = time.parse(time.RFC3339NANO, options.timeout_deadline):unix_nano() / time.MILLISECOND
                 return {timer_completed = true}, nil
             end
-            n.fail = function(_, failure)
+            n.fail = function(_, failure, _, extra_metadata)
                 state.failures = state.failures + 1
+                state.failure_metadata = extra_metadata
                 return {success = false, error = failure}
             end
             n.complete = function(_, output) return {success = true, output = output} end
@@ -85,6 +86,26 @@ local function define_tests()
         end
 
         for _, case in ipairs({
+            {name = "missing", cause = {}},
+            {name = "non-text", cause = {message = {}}},
+        }) do
+            it("rejects a " .. case.name .. " error message on an expired schedule", function()
+                local declaration = config()
+                declaration.schedule_to_close_timeout = 100
+                local state = fixture(declaration, {
+                    func_retry = {attempt = 1, first_attempt_at = 999000, last_error = case.cause},
+                })
+                local result = func.run({})
+                test.is_false(result.success)
+                test.eq(result.error.code, "INVALID_RETRY_STATE")
+                test.eq(state.failures, 1)
+                test.eq(#state.reservations, 0)
+                test.eq(#state.waits, 0)
+                test.eq(#state.calls, 0)
+            end)
+        end
+
+        for _, case in ipairs({
             {name = "non-table", record = "pending"},
             {name = "missing attempt", record = {in_flight = true}},
             {name = "fractional attempt", record = {attempt = 1.5, first_attempt_at = 999000}},
@@ -97,6 +118,7 @@ local function define_tests()
                 test.is_false(result.success)
                 test.eq(result.error.code, "INVALID_RETRY_STATE")
                 test.eq(state.failures, 1)
+                test.is_false(state.failure_metadata.func_retry)
                 test.is_nil(state.metadata_updates)
                 test.eq(#state.reservations, 0)
                 test.eq(#state.waits, 0)
