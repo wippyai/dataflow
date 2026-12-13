@@ -233,7 +233,8 @@ function dataflow_repo.get_by_user(dataflow_id: string, actor_id: string): (any?
 
     local db, err_db = sql.get(DB_RESOURCE)
     if err_db or not db then
-        return nil, err_db or errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow database is unavailable" })
+        return nil, errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow database is unavailable",
+            details = { cause = err_db } })
     end
 
     local query = sql.builder.select(
@@ -251,7 +252,10 @@ function dataflow_repo.get_by_user(dataflow_id: string, actor_id: string): (any?
     local dataflows_data, err_query = executor:query()
     db:release()
 
-    if err_query then return nil, err_query end
+    if err_query then
+        return nil, errors.new({ kind = errors.UNAVAILABLE, message = "Dataflow lookup failed",
+            details = { cause = err_query } })
+    end
     if not dataflows_data or #dataflows_data == 0 then
         return nil, errors.new({ kind = errors.NOT_FOUND, message = "Workflow not found or access denied" })
     end
