@@ -487,7 +487,6 @@ local function define_tests()
                         return {
                             {
                                 iteration = 1,
-                                iteration_index = 1,
                                 input_item = "a",
                                 root_nodes = { "node1" }
                             }
@@ -650,14 +649,14 @@ local function define_tests()
                         batches_processed = batches_processed + 1
                         return {
                             {
-                                iteration_index = batch_start,
+                                iteration = batch_start,
                                 input_item = items[batch_start],
                                 root_nodes = { "node1" }
                             }
                         }, nil
                     end,
                     collect_results = function(_n: any, iteration: any)
-                        return "result_" .. iteration.iteration_index, nil
+                        return "result_" .. iteration.iteration, nil
                     end
                 }
 
@@ -716,7 +715,6 @@ local function define_tests()
                         for index = batch_start, batch_end do
                             table.insert(iterations, {
                                 iteration = index,
-                                iteration_index = index,
                                 input_item = items[index],
                                 root_nodes = { "node-" .. index }
                             })
@@ -1021,7 +1019,7 @@ local function define_tests()
                     create_batch = function(_n: any, _template_graph: any, _items: any, _batch_start: number, _batch_end: number, _iteration_input_key: string)
                         return {
                             {
-                                iteration_index = 1,
+                                iteration = 1,
                                 input_item = "a",
                                 root_nodes = { "node1" }
                             }
@@ -1116,7 +1114,7 @@ local function define_tests()
                     create_batch = function(_n: any, _template_graph: any, _items: any, _batch_start: number, _batch_end: number, _iteration_input_key: string)
                         return {
                             {
-                                iteration_index = 1,
+                                iteration = 1,
                                 input_item = "a",
                                 root_nodes = { "node1" }
                             }
@@ -1208,7 +1206,7 @@ local function define_tests()
                     create_batch = function(_n: any, _template_graph: any, _items: any, _batch_start: number, _batch_end: number, _iteration_input_key: string)
                         return {
                             {
-                                iteration_index = 1,
+                                iteration = 1,
                                 input_item = "a",
                                 root_nodes = { "node1" }
                             }
@@ -1303,7 +1301,6 @@ local function define_tests()
                         return {
                             {
                                 iteration = 1,
-                                iteration_index = 1,
                                 input_item = items[1],
                                 root_nodes = { "template-item-1" }
                             }
@@ -1435,7 +1432,7 @@ local function define_tests()
                     create_batch = function(_n: any, _template_graph: any, _items: any, _batch_start: number, _batch_end: number, _iteration_input_key: string)
                         return {
                             {
-                                iteration_index = 1,
+                                iteration = 1,
                                 input_item = "a",
                                 root_nodes = { "node1" }
                             }
@@ -1529,14 +1526,14 @@ local function define_tests()
                     create_batch = function(_n: any, _template_graph: any, items: any, batch_start: number, _batch_end: number, _iteration_input_key: string)
                         return {
                             {
-                                iteration_index = batch_start,
+                                iteration = batch_start,
                                 input_item = items[batch_start],
                                 root_nodes = { "node1" }
                             }
                         }, nil
                     end,
                     collect_results = function(_n: any, iteration: any)
-                        return "result_" .. iteration.iteration_index, nil
+                        return "result_" .. iteration.iteration, nil
                     end
                 }
 
@@ -1619,7 +1616,7 @@ local function define_tests()
                     create_batch = function(_n: any, _template_graph: any, _items: any, _batch_start: number, _batch_end: number, _iteration_input_key: string)
                         return {
                             {
-                                iteration_index = 1,
+                                iteration = 1,
                                 input_item = "a",
                                 root_nodes = { "node1" }
                             }
@@ -1710,14 +1707,14 @@ local function define_tests()
                     create_batch = function(_n: any, _template_graph: any, items: any, batch_start: number, _batch_end: number, _iteration_input_key: string)
                         return {
                             {
-                                iteration_index = batch_start,
+                                iteration = batch_start,
                                 input_item = items[batch_start],
                                 root_nodes = { "node1" }
                             }
                         }, nil
                     end,
                     collect_results = function(_n: any, iteration: any)
-                        return { user_id = iteration.iteration_index, score = iteration.iteration_index * 10 }, nil
+                        return { user_id = iteration.iteration, score = iteration.iteration * 10 }, nil
                     end
                 }
 
