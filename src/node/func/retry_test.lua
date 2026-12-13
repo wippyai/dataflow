@@ -25,6 +25,7 @@ local function define_tests()
             n.metadata = function() return state.metadata end
             n.inputs = function() return {default = {content = {}}} end
             n.update_metadata = function(_, updates)
+                state.metadata_updates = (state.metadata_updates or 0) + 1
                 for key, value in pairs(updates) do state.metadata[key] = value end
                 return n
             end
@@ -82,6 +83,40 @@ local function define_tests()
         local function config(policy)
             return {func_id = "example:call", retry_policy = policy or {initial_interval = 100, maximum_attempts = 4}}
         end
+
+        for _, case in ipairs({
+            {name = "non-table", record = "pending"},
+            {name = "missing attempt", record = {in_flight = true}},
+            {name = "fractional attempt", record = {attempt = 1.5, first_attempt_at = 999000}},
+            {name = "missing start time", record = {attempt = 1}},
+            {name = "invalid wait", record = {attempt = 1, first_attempt_at = 999000, wait_until = true}},
+        }) do
+            it("fails before retry effects for " .. case.name, function()
+                local state = fixture(config(), {func_retry = case.record})
+                local result = func.run({})
+                test.is_false(result.success)
+                test.eq(result.error.code, "INVALID_RETRY_STATE")
+                test.eq(state.failures, 1)
+                test.is_nil(state.metadata_updates)
+                test.eq(#state.reservations, 0)
+                test.eq(#state.waits, 0)
+                test.eq(#state.calls, 0)
+            end)
+        end
+
+        it("starts at attempt one when the previous reservation was cleared", function()
+            local state = fixture(config(), {func_retry = false})
+            test.is_true(func.run({}).success)
+            test.eq(state.calls[1].attempt, 1)
+            test.eq(state.reservations[1].first_attempt_at, 1000000)
+        end)
+
+        it("continues from a stored attempt and keeps the original start time", function()
+            local state = fixture(config(), {func_retry = {attempt = 2.0, first_attempt_at = 999000.25}})
+            test.is_true(func.run({}).success)
+            test.eq(state.calls[1].attempt, 3)
+            test.eq(state.reservations[1].first_attempt_at, 999000.25)
+        end)
 
         it("retries unknown outcomes with exact exponential delays and stable context", function()
             local state = fixture(config())

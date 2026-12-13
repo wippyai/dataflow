@@ -60,6 +60,16 @@ end
 
 local function define_tests()
     describe("Durable func retry integration", function()
+        it("routes malformed persisted retry state to the node error output", function()
+            local c, id, node_id = create({retry_policy = {}}, {value = "must not execute"}, {func_retry = {}})
+            finish(c, id)
+            local output = rows(id, consts.DATA_TYPE.WORKFLOW_OUTPUT)
+            test.eq(#output, 1)
+            test.eq(output[1].key, "error")
+            test.eq(decode(output[1].content).code, "INVALID_RETRY_STATE")
+            test.eq(#rows(id, consts.DATA_TYPE.NODE_YIELD, node_id), 0)
+        end)
+
         it("preserves caller attempt and idempotency context on policy-free calls", function()
             local c, id = create({context = {attempt = 41, idempotency_key = "caller-owned-key"}},
                 {value = "legacy call"})

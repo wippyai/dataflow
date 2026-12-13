@@ -295,10 +295,38 @@ local function final_call_failure(n, cause, record)
         "Function execution failed: " .. cause.message)
 end
 
+local function restore_retry_record(saved: any)
+    if type(saved) ~= "table" then return nil end
+
+    local attempt = type(saved.attempt) == "number" and math.tointeger(saved.attempt) or nil
+    local first_attempt_at = saved.first_attempt_at
+    if not attempt or attempt < 1 or attempt == math.maxinteger or
+       type(first_attempt_at) ~= "number" or not (first_attempt_at > -math.huge and first_attempt_at < math.huge) then
+        return nil
+    end
+
+    local in_flight, wait_until, last_error = saved.in_flight, saved.wait_until, saved.last_error
+    if (in_flight ~= nil and type(in_flight) ~= "boolean") or
+       (wait_until ~= nil and type(wait_until) ~= "string") or
+       (last_error ~= nil and type(last_error) ~= "table") then
+        return nil
+    end
+
+    return {attempt = attempt, first_attempt_at = first_attempt_at, in_flight = in_flight,
+        wait_until = wait_until, last_error = last_error}
+end
+
 local function execute_call(n, config, normalized, input_data)
     local policy = normalized.retry_policy
-    local record = policy and (n:metadata() or {}).func_retry or nil
-    if type(record) ~= "table" then record = nil end
+    local saved = policy and (n:metadata() or {}).func_retry or nil
+    local record
+    if saved ~= nil then
+        record = restore_retry_record(saved)
+        if not record then
+            return nil, n:fail({code = "INVALID_RETRY_STATE", message = "Stored function retry state is invalid"},
+                "Invalid function retry state")
+        end
+    end
     local outcome = nil
     if record and record.in_flight then
         outcome = {kind = errors.UNAVAILABLE, retryable = true, message = "Function attempt interrupted before its outcome is committed"}
