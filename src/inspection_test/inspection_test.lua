@@ -10,6 +10,7 @@ local inspection = require("inspection")
 local subject = require("subject")
 local fixture = require("fixture")
 local dataflow_repo = require("dataflow_repo")
+local repository_subject = require("repository_subject")
 
 local function flow_row(metadata)
     return {dataflow_id = "flow", actor_id = "owner", status = consts.STATUS.RUNNING, metadata = metadata}
@@ -102,6 +103,14 @@ local function define_tests()
             local absent, absent_err = subject.flow("flow")
             test.is_nil(absent)
             test.is_true(errors.is(absent_err, errors.NOT_FOUND))
+        end)
+        test.it("distinguishes a missing database resource from a missing owned workflow", function()
+            local db_err = errors.new({kind = errors.NOT_FOUND, message = "fixture database resource is absent"})
+            fixture.state.open_error = db_err
+            local workflow, err = repository_subject.get_by_user("workflow", "owner")
+            test.is_nil(workflow)
+            test.is_false(errors.is(err, errors.NOT_FOUND))
+            test.is_true(errors.is(err, errors.UNAVAILABLE))
         end)
         for _, field in ipairs({"open_error", "query_error", "release_error"}) do
             for _, case in ipairs({

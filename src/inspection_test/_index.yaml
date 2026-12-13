@@ -33,6 +33,15 @@ entries:
       sql: userspace.dataflow.inspection_test:sql
       consts: userspace.dataflow:consts
 
+  - name: repository_subject
+    kind: library.lua
+    meta: {scope: dev}
+    source: file://../persist/dataflow_repo.lua
+    modules: [json, time]
+    imports:
+      sql: userspace.dataflow.inspection_test:sql
+      dataflow_consts: userspace.dataflow:consts
+
   - name: test
     kind: function.lua
     meta: {type: test, suite: dataflow}
@@ -43,6 +52,7 @@ entries:
       inspection: userspace.dataflow:inspection
       dataflow_repo: userspace.dataflow.persist:dataflow_repo
       subject: userspace.dataflow.inspection_test:subject
+      repository_subject: userspace.dataflow.inspection_test:repository_subject
       fixture: userspace.dataflow.inspection_test:sql
       consts: userspace.dataflow:consts
       test: wippy.test:test
