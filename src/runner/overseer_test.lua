@@ -246,6 +246,99 @@ local function run_tests()
             test.eq(#observed.failures, 0)
         end)
 
+        for _, recovery in ipairs({ "hint", "safety scan" }) do
+            test.it("acquires work after a canonical lookup failure: " .. recovery, function()
+                local id = "lookup_failure"
+                activations[id] = activation(id, 1)
+                workflows[id] = workflow(id)
+                local runtime = overseer.new_runtime(CURRENT_EPOCH)
+                local lookup = overseer.process.registry.lookup
+                overseer.process.registry.lookup = function()
+                    return nil, process_error("Unavailable", "registry unavailable")
+                end
+                local handled, err = overseer.reconcile_activation(runtime, activations[id])
+                test.is_nil(handled)
+                test.contains(err, "registry unavailable")
+                test.eq(#observed.spawns, 0)
+                overseer.process.registry.lookup = lookup
+                if recovery == "hint" then
+                    test.is_true(select(1, overseer.handle_activation_hint(runtime, { dataflow_id = id })))
+                else
+                    test.not_nil(select(1, overseer.safety_reconcile(runtime)))
+                end
+                test.eq(#observed.spawns, 1)
+            end)
+
+            test.it("persists an owner failure after a failure-write error: " .. recovery, function()
+                local id = "failure_write"
+                activations[id] = activation(id, 1)
+                workflows[id] = workflow(id)
+                local runtime = overseer.new_runtime(CURRENT_EPOCH)
+                test.is_true(select(1, overseer.reconcile_activation(runtime, activations[id])))
+                local pid = observed.spawns[1].pid
+                observed.owners["dataflow." .. id] = nil
+                local fail_activation = overseer.commit.fail_activation
+                overseer.commit.fail_activation = function() return nil, "temporary write failure" end
+                local ok, err = overseer.handle_exit(runtime, { from = pid, result = { error = "owner crashed" } })
+                test.is_nil(ok)
+                test.contains(err, "temporary write failure")
+                overseer.commit.fail_activation = fail_activation
+                if recovery == "hint" then
+                    test.is_true(select(1, overseer.handle_activation_hint(runtime, { dataflow_id = id })))
+                else
+                    test.not_nil(select(1, overseer.safety_reconcile(runtime)))
+                end
+                test.eq(#observed.failures, 1)
+                test.eq(#observed.spawns, 1)
+            end)
+        end
+
+        test.it("arms the safety scan once per interval regardless of inbox traffic", function()
+            local inbox = { case_receive = function() return {} end }
+            local events = { case_receive = function() return {} end }
+            local safety = { case_receive = function() return {} end }
+            local other = { case_receive = function() return {} end }
+            local message = {
+                topic = function() return "unrelated" end,
+                payload = function() return { data = function() return nil end } end,
+            }
+            overseer.process.registry.register = function() return true, nil end
+            overseer.process.inbox = function() return inbox end
+            overseer.process.events = function() return events end
+            overseer.bootstrap = function() return true, nil end
+            overseer.next_pending_wake = function() return nil, nil end
+            local safety_arms = 0
+            overseer.time = {
+                parse = originals.time.parse,
+                now = originals.time.now,
+                RFC3339 = originals.time.RFC3339,
+                RFC3339NANO = originals.time.RFC3339NANO,
+                after = function(duration)
+                    if duration == "30s" then
+                        safety_arms = safety_arms + 1
+                        return safety
+                    end
+                    return other
+                end,
+            }
+            local script = {
+                { ok = true, channel = inbox, value = message },
+                { ok = true, channel = inbox, value = message },
+                { ok = true, channel = inbox, value = message },
+                { ok = true, channel = safety },
+                { ok = false },
+            }
+            local index = 0
+            overseer.channel = { select = function()
+                index = index + 1
+                return script[index]
+            end }
+
+            overseer.run({})
+
+            test.eq(safety_arms, 2, "traffic does not re-arm the pending safety scan; only its firing does")
+        end)
+
         for _, repository in ipairs({ "activation_repo", "dataflow_repo" }) do
         for _, clean_release in ipairs({ false, true }) do
             test.it("retains exit classification after " .. repository .. " read failure: release=" ..
