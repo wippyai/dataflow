@@ -25,6 +25,7 @@ local NAME = "dataflow.overseer"
 local TOPIC = "dataflow.activation.changed"
 local SAFETY_INTERVAL = "30s"
 local SCAN_LIMIT = 100
+local MAX_STEPS_PER_GENERATION = 10
 local RUNTIME_EPOCH_ENV = "userspace.dataflow.env:runtime_epoch"
 
 type OwnerReference = {
@@ -258,7 +259,9 @@ end
 
 function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, string?)
     local decision = initial
-    for _ = 1, 10 do
+    local steps = 0
+    local chain_generation: number? = nil
+    while true do
         if not decision or decision.kind == M.overseer_state.ACTION.NONE then
             if decision and (decision.reason == "owner_monitored" or
                 decision.reason == "existing_owner_claimed" or
@@ -280,6 +283,16 @@ function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, stri
         local dataflow_id = decision.dataflow_id
         local generation = decision.generation
         if not dataflow_id or not generation then return nil, "decision identity is missing" end
+        -- A newer durable generation is progress made by a committer, not by this
+        -- chain; only steps that leave the generation unchanged can livelock.
+        if generation ~= chain_generation then
+            chain_generation = generation
+            steps = 0
+        end
+        steps = steps + 1
+        if steps > MAX_STEPS_PER_GENERATION then
+            return nil, "overseer decision chain exceeded safety bound"
+        end
 
         if decision.kind == M.overseer_state.ACTION.INSPECT_OWNER then
             local pid, lookup_err = lookup_owner(dataflow_id)
@@ -474,7 +487,6 @@ function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, stri
         end
         ::continue_decision::
     end
-    return nil, "overseer decision chain exceeded safety bound"
 end
 
 function M.reconcile_activation(

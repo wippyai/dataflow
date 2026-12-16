@@ -512,6 +512,34 @@ local function run_tests()
             test.eq(#observed.failures, 0)
         end)
 
+        test.it("spawns the final generation when signals commit during every claim of one chain", function()
+            activations.race = activation("race", 1)
+            workflows.race = workflow("race")
+            local claim = overseer.activation_repo.claim_epoch_tx
+            local commits = 0
+            overseer.activation_repo.claim_epoch_tx = function(...)
+                local result, err = claim(...)
+                if commits < 6 then
+                    commits = commits + 1
+                    activations.race.generation = activations.race.generation + 1
+                    activations.race.owner_epoch = nil
+                end
+                return result, err
+            end
+
+            local runtime = overseer.new_runtime(CURRENT_EPOCH)
+            local ok, err = overseer.reconcile_activation(runtime, activations.race)
+            test.is_nil(err)
+            test.is_true(ok)
+            test.eq(#observed.spawns, 1, "one owner for the final generation")
+            test.eq(observed.spawns[1].args.activation_generation, 7)
+
+            local _, safety_err = overseer.safety_reconcile(runtime)
+            test.is_nil(safety_err)
+            test.eq(#observed.spawns, 1, "the safety scan does not spawn a second owner")
+            test.eq(#observed.failures, 0)
+        end)
+
         for _, ordering in ipairs({"lookup", "exit"}) do
             test.it("completes signal resume after passivation with ordered " .. ordering, function()
                 local id = "passivated_" .. ordering
