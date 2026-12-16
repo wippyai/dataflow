@@ -1972,7 +1972,7 @@ local function define_tests()
                 test.eq(rows[1].discriminator, nil)
                 test.eq(rows[1].key, "minimal_test_key")
                 test.eq(rows[1].content, "Simple string content")
-                test.eq(rows[1].content_type, "application/json")
+                test.eq(rows[1].content_type, "text/plain")
             end)
 
             it("should create data with complex content and metadata", function()
@@ -2286,6 +2286,62 @@ local function define_tests()
                 test.is_nil(count_err)
                 test.eq(count_rows[1].data_count, 0)
             end)
+        end)
+
+        describe("Declared JSON content type", function()
+            local cases = {
+                { name = "table", content = { a = 1, b = { "x" } }, want = { a = 1, b = { "x" } }, json = true },
+                { name = "number", content = 42, want = 42, json = true },
+                { name = "boolean", content = true, want = true, sql_bool = true, json = true },
+                { name = "empty string", content = "", want = "", json = false },
+                { name = "plain text", content = "HARBOR-WORKFLOW-OK", want = "HARBOR-WORKFLOW-OK", json = false },
+                { name = "numeric text", content = "123", want = 123, json = true },
+                { name = "object text", content = '{"a":1}', want = { a = 1 }, json = true },
+                { name = "multibyte text", content = "caf\xc3\xa9 ok", want = "caf\xc3\xa9 ok", json = false },
+            }
+
+            for _, case in ipairs(cases) do
+                it("stores " .. case.name .. " so the content matches the content type", function()
+                    local resources = setup_test_resources()
+                    local tx = get_test_transaction()
+
+                    local data_id = uuid.v7()
+                    local result, err = ops.execute(tx, resources.dataflow_id, nil, {
+                        type = ops.COMMAND_TYPES.CREATE_DATA,
+                        payload = {
+                            data_id = data_id,
+                            data_type = "dataflow.output",
+                            key = "result",
+                            content = case.content,
+                            content_type = "application/json"
+                        }
+                    })
+                    test.is_nil(err)
+                    test.not_nil(result)
+
+                    local rows, query_err = txq(tx, "SELECT content, content_type FROM dataflow_data WHERE data_id = ?",
+                        { data_id })
+                    test.is_nil(query_err)
+                    test.eq(#rows, 1)
+
+                    local row = rows[1]
+                    local value = row.content
+                    if row.content_type == "application/json" and type(row.content) == "string" then
+                        local decoded, decode_err = json.decode(row.content)
+                        test.is_nil(decode_err, "a row declared JSON holds valid JSON")
+                        value = decoded
+                    end
+                    test.eq(row.content_type == "application/json", case.json)
+                    if type(case.want) == "table" then
+                        test.eq(json.encode(value), json.encode(case.want))
+                    elseif case.sql_bool then
+                        -- SQLite returns a stored boolean as 1.
+                        test.is_true(value == true or value == 1)
+                    else
+                        test.eq(value, case.want)
+                    end
+                end)
+            end
         end)
 
         describe("Metadata Handling", function()

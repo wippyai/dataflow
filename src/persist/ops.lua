@@ -11,6 +11,7 @@ local constants = {
     COMMAND_TYPES = consts.COMMAND_TYPES,
     META_KEYS = consts.META_KEYS,
     STATUS = consts.STATUS,
+    CONTENT_TYPE = consts.CONTENT_TYPE,
 }
 
 -- Module to export
@@ -570,7 +571,14 @@ handlers[constants.COMMAND_TYPES.CREATE_DATA] = function(tx, dataflow_id, op_id,
         end
         content_value = encoded
     end
-    local content_type = payload.content_type or "application/json"
+    local content_type = payload.content_type or constants.CONTENT_TYPE.JSON
+    -- A string declared JSON that is not valid JSON is text.
+    if content_type == constants.CONTENT_TYPE.JSON and type(content_value) == "string" then
+        local _, decode_err = json.decode(content_value)
+        if decode_err then
+            content_type = constants.CONTENT_TYPE.TEXT
+        end
+    end
     -- Storage boundary: external content can carry arbitrary bytes; every
     -- textual write is valid UTF-8, declared binary passes byte-identical.
     content_value = encoding.ensure_storable(content_value, content_type)
