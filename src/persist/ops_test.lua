@@ -2333,7 +2333,7 @@ local function define_tests()
                     end
                     test.eq(row.content_type == "application/json", case.json)
                     if type(case.want) == "table" then
-                        test.eq(json.encode(value), json.encode(case.want))
+                        test.eq(json.encode(value), (json.encode(case.want)))
                     elseif case.sql_bool then
                         -- SQLite returns a stored boolean as 1.
                         test.is_true(value == true or value == 1)

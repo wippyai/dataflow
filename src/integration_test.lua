@@ -1676,7 +1676,7 @@ local function define_tests()
                     local outputs, output_err = (c :: any):output(dataflow_id :: string)
                     test.is_nil(output_err)
                     if type(case.want) == "table" then
-                        test.eq(json.encode(outputs.result), json.encode(case.want))
+                        test.eq(json.encode(outputs.result), (json.encode(case.want)))
                     elseif case.sql_bool then
                         -- SQLite returns a stored boolean as 1.
                         test.is_true(outputs.result == true or outputs.result == 1)
