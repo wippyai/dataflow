@@ -1632,6 +1632,60 @@ local function define_tests()
                 print("=== CLEAN DIAMOND PATTERN TEST COMPLETE ===")
             end)
         end)
+
+        describe("Workflow output content type", function()
+            local cases = {
+                { name = "plain text", content = "HARBOR-WORKFLOW-OK", want = "HARBOR-WORKFLOW-OK" },
+                { name = "empty string", content = "", want = "" },
+                { name = "numeric text", content = "123", want = 123 },
+                { name = "object text", content = '{"a":1}', want = { a = 1 } },
+                { name = "number", content = 42, want = 42 },
+                { name = "boolean", content = true, want = true, sql_bool = true },
+                { name = "table", content = { a = 1 }, want = { a = 1 } },
+            }
+
+            for _, case in ipairs(cases) do
+                it("returns " .. case.name .. " from the declared JSON output row", function()
+                    local c, err = client.new()
+                    test.is_nil(err)
+
+                    local dataflow_id, create_err = (c :: any):create_workflow({
+                        {
+                            type = consts.COMMAND_TYPES.CREATE_DATA,
+                            payload = {
+                                data_id = uuid.v7(),
+                                data_type = consts.DATA_TYPE.WORKFLOW_OUTPUT,
+                                key = "result",
+                                content = case.content,
+                                content_type = consts.CONTENT_TYPE.JSON
+                            }
+                        }
+                    }, {})
+                    test.is_nil(create_err)
+
+                    local row = (data_reader.with_dataflow(dataflow_id :: string) :: any)
+                        :with_data_types(consts.DATA_TYPE.WORKFLOW_OUTPUT)
+                        :fetch_options({ replace_references = true })
+                        :one()
+                    test.not_nil(row)
+                    if row.content_type == consts.CONTENT_TYPE.JSON and type(row.content) == "string" then
+                        local _, decode_err = json.decode(row.content)
+                        test.is_nil(decode_err, "a row declared JSON holds valid JSON")
+                    end
+
+                    local outputs, output_err = (c :: any):output(dataflow_id :: string)
+                    test.is_nil(output_err)
+                    if type(case.want) == "table" then
+                        test.eq(json.encode(outputs.result), (json.encode(case.want)))
+                    elseif case.sql_bool then
+                        -- SQLite returns a stored boolean as 1.
+                        test.is_true(outputs.result == true or outputs.result == 1)
+                    else
+                        test.eq(outputs.result, case.want)
+                    end
+                end)
+            end
+        end)
     end)
 end
 
