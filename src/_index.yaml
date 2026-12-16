@@ -1,4 +1,4 @@
-version: "0.7.42" # x-release-please-version
+version: "0.7.43" # x-release-please-version
 namespace: userspace.dataflow
 
 entries:
