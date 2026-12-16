@@ -573,7 +573,7 @@ handlers[constants.COMMAND_TYPES.CREATE_DATA] = function(tx, dataflow_id, op_id,
     end
     local content_type = payload.content_type or constants.CONTENT_TYPE.JSON
     -- A string declared JSON that is not valid JSON is text.
-    if content_type == constants.CONTENT_TYPE.JSON and type(content_value) == "string" then
+    if content_type == constants.CONTENT_TYPE.JSON and type(raw_content) == "string" then
         local _, decode_err = json.decode(content_value)
         if decode_err then
             content_type = constants.CONTENT_TYPE.TEXT

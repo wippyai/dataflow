@@ -2344,6 +2344,40 @@ local function define_tests()
             end
         end)
 
+        describe("Declared non-JSON content type", function()
+            local cases = {
+                { name = "binary", content = "\0\1\2 not json \255", content_type = "application/octet-stream" },
+                { name = "binary valid json bytes", content = "123", content_type = "application/octet-stream" },
+                { name = "text", content = "123", content_type = "text/plain" },
+                { name = "html", content = "<p>x</p>", content_type = "text/html" },
+                { name = "reference", content = "ref-1", content_type = "dataflow/reference" },
+            }
+
+            for _, case in ipairs(cases) do
+                it("keeps the declared type for " .. case.name, function()
+                    local resources = setup_test_resources()
+                    local tx = get_test_transaction()
+
+                    local data_id = uuid.v7()
+                    local _, err = ops.execute(tx, resources.dataflow_id, nil, {
+                        type = ops.COMMAND_TYPES.CREATE_DATA,
+                        payload = {
+                            data_id = data_id,
+                            data_type = "test_data",
+                            key = "typed",
+                            content = case.content,
+                            content_type = case.content_type
+                        }
+                    })
+                    test.is_nil(err)
+
+                    local rows, query_err = txq(tx, "SELECT content_type FROM dataflow_data WHERE data_id = ?", { data_id })
+                    test.is_nil(query_err)
+                    test.eq(rows[1].content_type, case.content_type)
+                end)
+            end
+        end)
+
         describe("Metadata Handling", function()
             it("should merge metadata by default when updating workflow", function()
                 local tx = get_test_transaction()
