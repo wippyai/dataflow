@@ -767,8 +767,9 @@ function M.run(_args: any)
     local inbox = M.process.inbox()
     local events = M.process.events()
 
+    -- The scan runs every interval; traffic must not postpone it.
+    local safety_timer = M.time.after(SAFETY_INTERVAL)
     while true do
-        local safety_timer = M.time.after(SAFETY_INTERVAL)
         local wake_timer = nil
         local cases = { inbox:case_receive(), events:case_receive(), safety_timer:case_receive() }
 
@@ -816,6 +817,7 @@ function M.run(_args: any)
                 reconcile_or_log(runtime, M.promote_due)
             end
         else
+            safety_timer = M.time.after(SAFETY_INTERVAL)
             reconcile_or_log(runtime, runtime.bootstrapped and M.safety_reconcile or M.bootstrap)
         end
     end
