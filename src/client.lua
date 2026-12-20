@@ -402,7 +402,7 @@ end
 
 -- The artifacts the agents of a workflow created through their tool control
 -- (data of type artifact written by the agent node), as
--- { title, content, content_type, type, description } in the reader's order.
+-- { title, content, content_type, type, description, instructions = false } in the reader's order.
 function methods:artifacts(dataflow_id)
     if not dataflow_id or dataflow_id == "" then
         return nil, "Dataflow ID is required"
@@ -428,6 +428,9 @@ function methods:artifacts(dataflow_id)
                 content_type = row.content_type,
                 type = metadata.artifact_type,
                 description = metadata.comment,
+                -- The chat that delegated shows it as its own artifact message: its
+                -- agent never saw the call that made it, so it cannot place an embed tag.
+                instructions = false,
             })
         end
     end

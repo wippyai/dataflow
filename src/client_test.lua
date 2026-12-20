@@ -851,6 +851,7 @@ local function define_tests()
                 test.eq(artifacts[1].content_type, "text/markdown")
                 test.eq(artifacts[1].type, "standalone")
                 test.eq(artifacts[1].description, "Weekly")
+                test.eq(artifacts[1].instructions, false)
             end)
 
             it("returns the reader's failure", function()
