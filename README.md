@@ -15,6 +15,14 @@
 
 </div>
 
+## Session artifact function
+
+Delegation (`userspace.dataflow.session:delegate`) and flow builder runs started from a
+session call one function when the dataflow starts, to show the run in the chat. The
+`userspace.dataflow:session_artifact_func_id` requirement names it; the default,
+`userspace.dataflow.session:artifact`, creates the dataflow state view artifact. A bound
+function receives `{ dataflow_id, metadata }` with `session_id` in the call context.
+
 ## Agent route pinning
 
 Agent nodes retain a successful fallback route across iterations and recovery.
