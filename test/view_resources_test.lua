@@ -30,6 +30,7 @@ local function define_tests()
             found = test.not_nil(found)
             test.eq(found.meta.resource_type, "style")
             test.not_nil(found.meta.inline:find(".flex{display:flex}", 1, true))
+            test.not_nil(found.meta.inline:find(".bg-surface-50{", 1, true))
         end)
     end)
 end
