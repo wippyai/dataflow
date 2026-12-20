@@ -20,6 +20,20 @@ entries:
       actor: {id: dataflow.test}
       policies: [app:test_policy]
 
+  - name: view_resources_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: dataflow
+    source: file://view_resources_test.lua
+    method: run_tests
+    modules: [registry]
+    imports:
+      test: wippy.test:test
+    security:
+      actor: {id: dataflow.test}
+      policies: [app:test_policy]
+
   - name: large_scope_test
     kind: function.lua
     meta:

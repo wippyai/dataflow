@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="{{ .url }}" {{ if isset(.crossorigin) }} crossorigin="{{ .crossorigin }}" {{ end }}>
     {{ end }}
     {{ if isset(.inline) }}
-    <style>{{ .inline }}</style>
+    <style>{{ .inline | raw }}</style>
     {{ end }}
     {{ end }}
     {{ end }}
