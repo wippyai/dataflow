@@ -22,6 +22,31 @@ entries:
     imports:
       artifact_repo: wippy.session.persist:artifact_repo
     method: handle
+
+  # userspace.dataflow.session:artifact_function
+  - name: artifact_function
+    kind: library.lua
+    meta:
+      comment: Reads the function that creates the chat artifact for a dataflow started from a session (requirement session_artifact_func_id).
+    source: file://artifact_function.lua
+    modules:
+      - env
+
+  # userspace.dataflow.session:artifact_function_test
+  - name: artifact_function_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: dataflow
+      comment: The session artifact function follows the session_artifact_func_id requirement.
+    source: file://artifact_function_test.lua
+    modules:
+      - env
+    imports:
+      test: wippy.test:test
+      artifact_function: userspace.dataflow.session:artifact_function
+    method: run_tests
+
   # userspace.dataflow.session:delegate
   - name: delegate
     kind: function.lua
@@ -47,4 +72,5 @@ entries:
       agent_ref: userspace.dataflow:agent_ref
       client: userspace.dataflow:client
       consts: userspace.dataflow:consts
+      artifact_function: userspace.dataflow.session:artifact_function
     method: handle

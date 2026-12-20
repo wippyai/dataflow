@@ -1,6 +1,7 @@
 local json = require("json")
 local uuid = require("uuid")
 local ctx = require("ctx")
+local artifact_function = require("artifact_function")
 local agent_ref = require("agent_ref")
 local compiler = require("df_compiler")
 local retry = require("retry")
@@ -364,6 +365,11 @@ function FlowBuilder:run()
             }
         }, nil
     else
+        local init_func_id, init_err = artifact_function.id()
+        if init_err then
+            return nil, init_err
+        end
+
         local c, client_err = client.new()
         if client_err then
             return nil, "Failed to create dataflow client: " .. client_err
@@ -382,7 +388,7 @@ function FlowBuilder:run()
         end
 
         local outputs, exec_err = (c --[[@as any]]):execute(dataflow_id, {
-            init_func_id = "userspace.dataflow.session:artifact"
+            init_func_id = init_func_id
         })
 
         if exec_err then
@@ -418,6 +424,11 @@ function FlowBuilder:start()
 
     local commands = compilation_result.commands
 
+    local init_func_id, init_err = artifact_function.id()
+    if init_err then
+        return nil, init_err
+    end
+
     local c, client_err = client.new()
     if client_err then
         return nil, "Failed to create dataflow client: " .. client_err
@@ -436,7 +447,7 @@ function FlowBuilder:start()
     end
 
     local start_result, start_err = (c --[[@as any]]):start(dataflow_id, {
-        init_func_id = "userspace.dataflow.session:artifact"
+        init_func_id = init_func_id
     })
 
     if start_err then
