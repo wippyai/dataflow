@@ -454,7 +454,7 @@ end
 function M.create_approval_guard()
     prepare_runtime()
     local created, create_err = funcs.new():with_context({ tool_approval_guard = {} }):call("app.approval_guard:run",
-        { step = "restart", target = "app.approval_guard:marked", scenario = "restart", execute = false })
+        { step = "restart", target = "app.approval_guard:marked", scenario = "restart", execute = false, hold_ms = 6000 })
     if create_err then error(create_err) end
     local _, start_err = (client.new() :: any):start(created.dataflow_id)
     if start_err then error(start_err) end

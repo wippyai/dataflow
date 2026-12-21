@@ -220,7 +220,12 @@ if [ -z "$phase1" ] && [ "$scenario" = "parallel_tools" ]; then
     echo "timed out waiting for the fast call's observation to commit while the slow call runs" >&2
     exit 1
 fi
-[ -n "$phase1" ] || { echo "timed out waiting for first runtime ownership" >&2; tail -40 "$phase1_log" >&2; exit 1; }
+[ -n "$phase1" ] || { echo "timed out waiting for first runtime ownership" >&2
+    tail -40 "$phase1_log" >&2
+    query "SELECT 'run', status, metadata FROM dataflows;" >&2 || true
+    query "SELECT 'node', type, status, metadata FROM dataflow_nodes;" >&2 || true
+    exit 1
+}
 
 dataflow_id=${phase1%%|*}
 first_epoch=${phase1#*|}

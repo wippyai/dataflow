@@ -115,6 +115,12 @@ local function define_tests()
             end
         end)
 
+        test.it("sends a refusal along the step's error route", function()
+            local result = run({ step = "restart", target = MARKED }, {})
+            test.is_true(result.success, tostring(result.error))
+            test.is_true(says_refused(result))
+        end)
+
         test.it("retries a function that does not ask and never retries a refusal", function()
             -- The run sleeps between the attempts, so execute() returns before it ends.
             local result, scenario = run({ step = "retry", target = NS .. "flaky" }, {})
