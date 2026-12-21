@@ -3,7 +3,6 @@ local client = require("client")
 local consts = require("consts")
 local agent_ref = require("agent_ref")
 local ctx = require("ctx")
-local artifact_function = require("artifact_function")
 local delegation_result = require("delegation_result")
 
 local function is_empty_table(value)
@@ -114,11 +113,6 @@ local function handle(args)
         }
     }
 
-    local init_func_id, init_err = artifact_function.id()
-    if init_err then
-        return nil, init_err
-    end
-
     -- Create and execute workflow
     local dataflow_id, create_err = (c :: any):create_workflow(workflow_commands, {
         metadata = {
@@ -137,7 +131,7 @@ local function handle(args)
     -- Delegation is a synchronous caller, so execute the Dataflow directly.
     -- Async callers use client:start and observe through their own event hook.
     local execute_result, execute_err = (c :: any):execute(dataflow_id, {
-        init_func_id = init_func_id
+        init_func_id = "userspace.dataflow.session:artifact"
     })
 
     if execute_err then
