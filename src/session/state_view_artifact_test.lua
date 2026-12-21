@@ -1,9 +1,9 @@
 local test = require("test")
 local state_view_artifact = require("state_view_artifact")
 
-local function with_approval(answer, err)
+local function with_approval(answer, err, title)
     state_view_artifact._approval_projection = { artifact_field = function() return answer, err end }
-    local built, reason = state_view_artifact.build({ dataflow_id = "df-1", session_id = "s-1", metadata = {} })
+    local built, reason = state_view_artifact.build({ dataflow_id = "df-1", session_id = "s-1", metadata = { title = title } })
     state_view_artifact._approval_projection = nil
     return built, reason
 end
@@ -23,7 +23,7 @@ local function define_tests()
         end)
 
         test.it("is the dataflow state view page of the run", function()
-            local built, err = state_view_artifact.build({ dataflow_id = "df-1", session_id = "s-1", metadata = { title = "Helper" } })
+            local built, err = with_approval({ active = false }, nil, "Helper")
             test.is_nil(err)
             test.eq(built.kind, "view_ref")
             test.eq(built.title, "Helper")
