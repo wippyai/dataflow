@@ -354,6 +354,16 @@ entries:
       - entry: userspace.dataflow.env:checkpoint_function_id
         path: ".default"
 
+  - name: session_artifact
+    kind: ns.requirement
+    meta:
+      value_kind: library.lua
+      description: "Library that builds the chat artifact of a run started from a session. build({ dataflow_id, session_id, metadata }) returns { kind, title, content, meta }, or nil and a reason."
+    default: "userspace.dataflow.session:state_view_artifact"
+    targets:
+      - entry: userspace.dataflow.session:artifact
+        path: ".imports.session_artifact"
+
   - name: process_host
     kind: ns.requirement
     meta:
