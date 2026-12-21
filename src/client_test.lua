@@ -864,6 +864,88 @@ local function define_tests()
             end)
         end)
 
+        describe("Activate, Wait and Release Methods", function()
+            local test_client: any
+
+            before_each(function()
+                test_client, _ = client.new(mock_deps)
+            end)
+
+            it("persists the activation and leaves its start to the caller", function()
+                local activation, err = test_client:activate("workflow-1", {
+                    init_func_id = "app:visualizer", on_complete = "app:completed",
+                })
+
+                test.is_nil(err)
+                test.eq(activation.dataflow_id, "workflow-1")
+                test.eq(activation.generation, 1)
+                test.is_false(activation.terminal)
+                test.eq(#captured_calls.dataflow_repo_get, 1)
+                local request = captured_calls.activation_request[1]
+                test.eq(request.launch_args.init_func_id, "app:visualizer")
+                test.eq(request.launch_args.on_complete, "app:completed")
+                test.eq(request.options.notify, false)
+                test.eq(#captured_calls.activation_notify, 0)
+                test.eq(#captured_calls.funcs_call, 0)
+            end)
+
+            it("runs exactly the activation it receives", function()
+                local activation = test_client:activate("workflow-1", {
+                    init_func_id = "app:visualizer", on_complete = "app:completed",
+                })
+                local result, err = test_client:wait(activation)
+
+                test.is_nil(err)
+                test.is_true(result.success)
+                test.eq(result.data.result.message, "test output")
+                test.eq(#captured_calls.activation_request, 1)
+                test.eq(#captured_calls.funcs_call, 1)
+                local args = captured_calls.funcs_call[1].args
+                test.eq(args.dataflow_id, "workflow-1")
+                test.eq(args.activation_generation, 1)
+                test.eq(args.init_func_id, "app:visualizer")
+                test.eq(args.on_complete, "app:completed")
+            end)
+
+            it("reports a terminal workflow and refuses to run it", function()
+                mock_deps.commit.request_activation = function()
+                    return { changed = false, terminal = true, status = consts.STATUS.CANCELLED }, nil
+                end
+                local activation, err = test_client:activate("workflow-1")
+                test.is_nil(err)
+                test.is_true(activation.terminal)
+                test.eq(activation.status, consts.STATUS.CANCELLED)
+
+                local result, wait_err = test_client:wait(activation)
+                test.is_nil(result)
+                test.eq(wait_err, "Failed to activate workflow in terminal state: cancelled")
+                test.is_true(test_client:release(activation))
+                test.eq(#captured_calls.funcs_call, 0)
+                test.eq(#captured_calls.activation_notify, 0)
+            end)
+
+            it("hands an activation to the overseer", function()
+                local activation = test_client:activate("workflow-1")
+                local released, err = test_client:release(activation)
+
+                test.is_nil(err)
+                test.is_true(released)
+                test.eq(#captured_calls.activation_notify, 1)
+                test.eq(captured_calls.activation_notify[1].dataflow_id, "workflow-1")
+                test.eq(captured_calls.activation_notify[1].generation, 1)
+                test.eq(#captured_calls.funcs_call, 0)
+            end)
+
+            it("requires an activation", function()
+                local result, err = test_client:wait(nil)
+                test.is_nil(result)
+                test.eq(err, "Workflow activation is required")
+                local released, release_err = test_client:release(nil)
+                test.is_nil(released)
+                test.eq(release_err, "Workflow activation is required")
+            end)
+        end)
+
         describe("Output Method", function()
             local test_client: any
 
