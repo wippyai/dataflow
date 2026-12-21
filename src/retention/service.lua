@@ -56,7 +56,11 @@ function M.run()
                         if sweep_err then
                             logger:error("Dataflow retention pass failed", { error = sweep_err })
                         else
-                            logger:info("Dataflow retention pass completed", stats)
+                            if sweeper.removed(stats) then
+                                logger:info("Dataflow retention pass completed", stats)
+                            else
+                                logger:debug("Dataflow retention pass completed", stats)
+                            end
                         end
                     end
                 else
