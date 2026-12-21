@@ -37,6 +37,12 @@ local function commands_of(spec: Spec): any
         builder:func(target, { context = context, retry_policy = { maximum_attempts = 3, initial_interval = "10ms" } })
     elseif spec.step == "after" then
         builder:func(PASS):func(target, { context = context })
+    elseif spec.step == "restart" then
+        -- The second step holds the run open for the restart; the refusal of the
+        -- third is routed to the output, so the run completes.
+        builder:func(PASS, { args = { message = "first" } })
+            :func(PASS, { args = { message = "second", delay_ms = 6000 } })
+            :func(target, { context = context }):to("@success"):error_to("@success")
     elseif spec.step == "nested" then
         builder:func("app.approval_guard:start_nested", { context = context })
     elseif spec.step == "cycle" then
@@ -52,7 +58,7 @@ local function commands_of(spec: Spec): any
             exit_schema = { type = "object", properties = { answer = { type = "string" } }, required = { "answer" } },
             exit_func_id = target, tools = { "userspace.dataflow.node.agent.stub:recovery_tool" }, context = context } })
     end
-    builder:to("@success"):error_to("@fail")
+    if spec.step ~= "restart" then builder:to("@success"):error_to("@fail") end
 
     local compiled, compile_err = compiler.compile(builder.operations, {})
     if compile_err then error(compile_err) end

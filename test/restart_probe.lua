@@ -449,6 +449,18 @@ function M.create()
     hold_runtime()
 end
 
+-- A run created under the approval guard. It is started without the guard, and
+-- the runtime is killed while its second step runs; the third asks for approval.
+function M.create_approval_guard()
+    prepare_runtime()
+    local created, create_err = funcs.new():with_context({ tool_approval_guard = {} }):call("app.approval_guard:run",
+        { step = "restart", target = "app.approval_guard:marked", scenario = "restart", execute = false })
+    if create_err then error(create_err) end
+    local _, start_err = (client.new() :: any):start(created.dataflow_id)
+    if start_err then error(start_err) end
+    return hold_runtime()
+end
+
 function M.observe()
     hold_runtime()
 end
