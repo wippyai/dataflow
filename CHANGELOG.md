@@ -5,6 +5,20 @@
 * Preserve an agent node's successful fallback route across iterations and recovery, clearing it when the configured agent or model changes. Requires Agent 0.5.5 or later.
 * Wake an existing orchestrator when it claims a signal generation. A clean exit that released an older generation no longer fails newly activated work; actual owner crashes still fail without restarting the workflow.
 
+## [0.7.48](https://github.com/wippyai/dataflow/compare/v0.7.47...v0.7.48) (2026-12-21)
+
+
+### Features
+
+* **session:** an application names the library that builds a session run's chat artifact ([#171](https://github.com/wippyai/dataflow/issues/171)) ([960b9e0](https://github.com/wippyai/dataflow/commit/960b9e0bca555959f46cbe3159d599f13040d70e))
+
+
+### Bug Fixes
+
+* **agent:** a failed agent load keeps its typed cause ([#173](https://github.com/wippyai/dataflow/issues/173)) ([a81f41e](https://github.com/wippyai/dataflow/commit/a81f41eb5508674a646e9dee8c471403ffd94f41))
+* **session:** a run's page shows no error in a chat that isolates its content ([#178](https://github.com/wippyai/dataflow/issues/178)) ([4205f16](https://github.com/wippyai/dataflow/commit/4205f1622efa75c118b2d933b926653dec9b5127))
+* **session:** state view rows stay on one line, count in words and name their numbers ([#169](https://github.com/wippyai/dataflow/issues/169)) ([ed0dced](https://github.com/wippyai/dataflow/commit/ed0dced38f61647e9a45b11a778d9f93985542e8))
+
 ## [0.7.47](https://github.com/wippyai/dataflow/compare/v0.7.46...v0.7.47) (2026-12-21)
 
 
