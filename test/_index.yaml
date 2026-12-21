@@ -39,27 +39,36 @@ entries:
     meta:
       type: test
       suite: dataflow
-      comment: Flow and delegated runs start for an actor without rights to the module's settings.
+      comment: Flow and delegated runs start for a member without rights to the module's settings.
     source: file://session_start_rights_test.lua
     method: run_tests
-    modules: [env, funcs]
+    modules: &session_start_modules [env, funcs, json, security, sql, uuid]
     imports: &session_start_imports
       test: wippy.test:test
+      authority: app.await_authority:authority
       flow: userspace.dataflow.flow:flow
       dataflow_repo: userspace.dataflow.persist:dataflow_repo
     security:
-      actor: {id: dataflow.member}
-      policies: [app:test_policy, app:member_settings_denied]
+      actor: {id: dataflow.test}
+      policies: [app:test_policy]
+
+  - name: session_start_member
+    kind: function.lua
+    source: file://session_start_rights_test.lua
+    method: as_member
+    modules: *session_start_modules
+    imports: *session_start_imports
 
   - name: session_start_echo
     kind: function.lua
     source: file://session_start_rights_test.lua
     method: echo
-    modules: [env, funcs]
+    modules: *session_start_modules
     imports: *session_start_imports
 
   - name: member_settings_denied
     kind: security.policy
+    groups: [app:member]
     policy:
       resources: userspace.dataflow.env:*
       actions: env.get
