@@ -354,8 +354,9 @@
         .metrics-collapsed {
             display: none;
         }
+        /* The status message gives way before the name does, and leaves a narrow row to it. */
         .status-message {
-            flex: 0 1 auto;
+            flex: 0 1000 auto;
             min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -364,6 +365,11 @@
         }
         .dark .status-message {
             color: rgb(156 163 175);
+        }
+        @media (max-width: 480px) {
+            .status-message {
+                display: none;
+            }
         }
         .loading-overlay {
             position: absolute;
