@@ -197,6 +197,8 @@ local function define_tests()
             local again, again_err = sweeper.run(db, options)
             test.is_nil(again_err)
             test.eq(again.finished, 0)
+            test.is_true(sweeper.removed(drained))
+            test.is_false(sweeper.removed(again))
         end)
 
         it("counts eligible finished families in a dry run and leaves them intact", function()
