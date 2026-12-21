@@ -83,7 +83,7 @@ entries:
       suite: dataflow
     source: file://test.lua
     method: run_tests
-    modules: [funcs, json, security, sql, store, uuid]
+    modules: [funcs, json, security, sql, store, time, uuid]
     imports:
       test: wippy.test:test
       authority: app.await_authority:authority

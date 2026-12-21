@@ -8,6 +8,7 @@ local json = require("json")
 local security = require("security")
 local sql = require("sql")
 local store = require("store")
+local time = require("time")
 local uuid = require("uuid")
 
 -- Runs under the approval guard: the context key a host sets on work that an
@@ -115,8 +116,16 @@ local function define_tests()
         end)
 
         test.it("retries a function that does not ask and never retries a refusal", function()
+            -- The run sleeps between the attempts, so execute() returns before it ends.
             local result, scenario = run({ step = "retry", target = NS .. "flaky" }, {})
-            test.is_true(result.success, tostring(result.error))
+            local c = assert(client.new()) :: any
+            local status
+            for _ = 1, 200 do
+                status = c:get_status(result.dataflow_id)
+                if status == consts.STATUS.COMPLETED_SUCCESS or status == consts.STATUS.COMPLETED_FAILURE then break end
+                time.sleep("50ms")
+            end
+            test.eq(status, consts.STATUS.COMPLETED_SUCCESS)
             test.eq(calls(scenario, "flaky"), 2)
             result, scenario = run({ step = "retry", target = MARKED }, {})
             test.is_false(result.success)
