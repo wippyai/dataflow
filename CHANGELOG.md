@@ -5,6 +5,13 @@
 * Preserve an agent node's successful fallback route across iterations and recovery, clearing it when the configured agent or model changes. Requires Agent 0.5.5 or later.
 * Wake an existing orchestrator when it claims a signal generation. A clean exit that released an older generation no longer fails newly activated work; actual owner crashes still fail without restarting the workflow.
 
+## [0.7.47](https://github.com/wippyai/dataflow/compare/v0.7.46...v0.7.47) (2026-12-21)
+
+
+### Bug Fixes
+
+* **session:** starting a run needs no right to read module settings ([#170](https://github.com/wippyai/dataflow/issues/170)) ([1b4b357](https://github.com/wippyai/dataflow/commit/1b4b357b5678f3a0083d2da6d1a66e00553ad15f))
+
 ## [0.7.46](https://github.com/wippyai/dataflow/compare/v0.7.45...v0.7.46) (2026-12-21)
 
 
