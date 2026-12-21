@@ -619,6 +619,12 @@ Invokes a registered function. If function returns `{_control = {commands = [...
         max_iterations = 8,
         min_iterations = 1,
         max_unproductive_steps = 3,
+        step_retry = {
+            maximum_attempts = 3,
+            initial_interval = "1s",
+            backoff_coefficient = 2.0,
+            maximum_interval = "60s",
+        },
         tool_calling = "auto",
         exit_schema = {...},
         exit_func_id = "namespace:validate_exit",
@@ -645,6 +651,16 @@ the usual feedback, turns below `min_iterations` are exempt, and any turn that
 calls a tool or is truncated resets the count. The count is node state, so a
 resumed node continues it. The failure routes through `error_targets` like
 every other node failure.
+
+**`step_retry` (optional, off when omitted):** Bounded retry policy for
+explicitly temporary provider errors (`Unavailable`, `RateLimited`, or
+`Timeout` with native `retryable == true`) around `agent:step`. An empty table
+defaults to `maximum_attempts = 3` (integer in 1..10), `initial_interval = "1s"`,
+`backoff_coefficient = 2.0`, and `maximum_interval = min(initial_interval *
+100, 60s)` (both intervals positive and at most 60s). Permanent errors, unknown
+retryability, cancellation, and plain string errors never retry. Exhausted
+retries fail with a plain message naming the temporary failure, attempt count,
+and provider message alongside `attempts`, `cause`, and `last_error`.
 
 **`active_traits` / `active_tools` (optional):** Override the selected agent's
 active capability lists for this node. An empty list explicitly disables the

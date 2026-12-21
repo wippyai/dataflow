@@ -565,7 +565,57 @@ local function validate_and_resolve_config(config)
         config.arena.max_unproductive_steps = bound
     end
 
+    if config.arena.step_retry ~= nil then
+        local normalized_retry, retry_err = retry.normalize_agent_step_retry(config.arena.step_retry)
+        if retry_err then
+            return nil, retry_err
+        end
+        config.arena.step_retry = normalized_retry
+    end
+
     return config, nil
+end
+
+-- Waits for retry backoff while remaining interruptible by process cancellation.
+local function wait_for_retry(delay_ms: number): boolean
+    if delay_ms <= 0 then
+        return true
+    end
+    local timer = time.after(math.max(math.floor(delay_ms), 1) * time.MILLISECOND)
+    local events = process and process.events and process.events() or nil
+    if not events or not channel or not channel.select then
+        time.sleep(tostring(math.floor(delay_ms)) .. "ms")
+        return true
+    end
+    local cases = { timer:case_receive(), events:case_receive() }
+    while true do
+        local selected = channel.select(cases)
+        if selected.channel == timer then
+            return true
+        end
+        if selected.channel == events then
+            if not selected.ok then
+                cases = { timer:case_receive() }
+            elseif selected.value and selected.value.kind == process.event.CANCEL then
+                return false
+            end
+        end
+    end
+end
+
+local agent_deps = {
+    wait = wait_for_retry,
+}
+
+local function transient_exhaustion_message(cause: any, attempts: number): string
+    local reason = error_message(cause, "temporary provider error")
+    local label = "Model provider remained temporarily unavailable"
+    if cause.kind == errors.RATE_LIMITED then
+        label = "Model provider rate limit persisted"
+    elseif cause.kind == errors.TIMEOUT then
+        label = "Model provider timed out"
+    end
+    return string.format("%s after %d attempts: %s", label, attempts, reason)
 end
 
 local function setup_exit_tool(agent_ctx, arena_config)
@@ -2967,12 +3017,45 @@ local function run(args)
         if route_pin ~= nil then
             step_options.route = route_pin
         end
+        local step_retry = config.arena.step_retry
+        local max_step_attempts = step_retry and step_retry.maximum_attempts or 1
         local step_started = time.now():unix_nano()
-        local agent_result, step_err, step_details = agent_instance:step(prompt, step_options)
+        local step_attempt = 0
+        local agent_result, step_err, step_details
+        local cause: any = nil
+        local canceled_during_retry = false
+
+        while true do
+            step_attempt = step_attempt + 1
+            agent_result, step_err, step_details = agent_instance:step(prompt, step_options)
+            if not step_err then
+                break
+            end
+            cause = retry.extract_error(step_err)
+            if not step_retry or step_attempt >= max_step_attempts or not retry.is_transient_provider_error(cause) then
+                break
+            end
+            local delay_ms = retry.next_delay(step_retry, step_attempt)
+            logger:warn("Retrying agent step after transient provider error", {
+                dataflow_id = n.dataflow_id,
+                node_id = n.node_id,
+                iteration = iteration,
+                attempt = step_attempt,
+                max_attempts = max_step_attempts,
+                delay_ms = delay_ms,
+                error_kind = cause.kind,
+                error = cause.message,
+            })
+            if not agent_deps.wait(delay_ms) then
+                canceled_during_retry = true
+                break
+            end
+        end
+
         local step_latency_ms = math.floor((time.now():unix_nano() - step_started) / 1000000)
         local memory_recall_error = type(agent_result) == "table" and agent_result.memory_recall_error or nil
         if step_err then
-            local cause = retry.extract_error(step_err)
+            cause = cause or retry.extract_error(step_err)
             local details = type(step_details) == "table" and step_details or {}
             local native_details = type(cause.details) == "table" and cause.details or {}
             local outcome = type(agent_result) == "table" and agent_result or details
@@ -2987,17 +3070,46 @@ local function run(args)
                 end
             end
             local code = details.code or native_details.code
-            local _, record_err = n:persist_data(agent_consts.DATA_TYPE.AGENT_ERROR, {message = tostring(step_err)}, {
+            local final_cause = cause
+            local failure_message: any = step_err
+            if step_retry then
+                if canceled_during_retry then
+                    local unit = step_attempt == 1 and "attempt" or "attempts"
+                    failure_message = string.format("Model provider retry canceled after %d %s: %s",
+                        step_attempt, unit, cause.message)
+                    final_cause = {
+                        kind = errors.CANCELED,
+                        retryable = false,
+                        message = failure_message,
+                    }
+                elseif step_attempt > 1 and retry.is_transient_provider_error(cause) then
+                    failure_message = transient_exhaustion_message(cause, step_attempt)
+                else
+                    failure_message = error_message(step_err, cause.message)
+                end
+            end
+            local _, record_err = n:persist_data(agent_consts.DATA_TYPE.AGENT_ERROR, {message = tostring(failure_message)}, {
                 key = iteration .. "_error", content_type = consts.CONTENT_TYPE.JSON, node_id = n.node_id,
                 metadata = {iteration = iteration, agent_id = agent_id, model = model_name,
                     tokens = tokens,
                     finish_reason = type(outcome.finish_reason) == "string" and outcome.finish_reason or nil,
                     latency_ms = step_latency_ms, error_code = agent_consts.ERROR.AGENT_EXEC_FAILED,
-                    error_kind = cause.kind, retryable = cause.retryable,
+                    error_kind = final_cause.kind, retryable = final_cause.retryable,
+                    attempts = step_retry and step_attempt or nil,
                     code = (type(code) == "string" or type(code) == "number") and code or nil}
             })
             if record_err then
                 logger:error("Failed to persist agent step failure", {error = tostring(record_err)})
+            end
+            if step_retry then
+                return fail_with_lifecycle({
+                    code = agent_consts.ERROR.AGENT_EXEC_FAILED,
+                    message = failure_message,
+                    cause = final_cause,
+                    attempts = step_attempt,
+                    last_error = cause,
+                    memory_recall_error = memory_recall_error
+                }, failure_message, REASON.HOST_FAILED, iteration)
             end
             return fail_with_lifecycle({
                 code = agent_consts.ERROR.AGENT_EXEC_FAILED,
@@ -3320,6 +3432,7 @@ end
 
 return {
     run = run,
+    _deps = agent_deps,
     _test = {
         validate_and_resolve_config = validate_and_resolve_config,
         build_agent_context_config = build_agent_context_config,

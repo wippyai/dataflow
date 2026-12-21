@@ -404,3 +404,21 @@ migration. Retention remains workflow-owned: for a fixed workflow lifetime,
 10x and 100x step volume produce 10x and 100x telemetry storage; workflows kept
 indefinitely have no finite steady-state size. This change adds no retention
 policy, table, setting or retry behavior.
+
+## Agent step retries
+
+Agent nodes accept an optional `arena.step_retry` table to retry explicitly
+temporary model-provider failures (`Unavailable`, `RateLimited`, or `Timeout`
+with native `retryable == true`) around `agent:step` without re-running prior
+tool rounds or lifecycle hooks. Permanent errors, unknown retryability,
+cancellation, and plain string errors never retry. Without `arena.step_retry`,
+agent nodes keep their single-attempt behavior.
+
+An empty `step_retry = {}` defaults to `maximum_attempts = 3` (integer in
+1..10, including the first attempt), `initial_interval = "1s"`,
+`backoff_coefficient = 2.0`, and `maximum_interval = min(initial_interval *
+100, 60s)` (both intervals positive and at most 60s). Backoff is interruptible
+on process cancellation. When retries are exhausted, the node persists one
+`agent.error` record with `metadata.attempts` and fails with a plain message
+stating the temporary provider failure, attempt count, and underlying error,
+alongside `attempts`, `cause`, and `last_error`.

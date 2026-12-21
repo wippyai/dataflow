@@ -122,3 +122,13 @@ and orchestrator processes during backoff, including waits of an hour or more.
 Stored yields without the marker keep their existing behavior. See
 [the flow specification](flow/flow.spec.md#func-attempt-timeouts-and-retry-policy)
 for the declaration and exact defaults.
+
+## Agent step retries
+
+Agent nodes accept an optional `arena.step_retry` table for bounded retries of
+explicitly temporary provider errors (`Unavailable`, `RateLimited`, or `Timeout`
+with native `retryable == true`) on each `agent:step` call. Without
+`arena.step_retry`, agent nodes keep their single-attempt behavior. Func-level
+`retry_policy`, `start_to_close_timeout`, and `schedule_to_close_timeout` remain
+func-only. See [the flow specification](flow/flow.spec.md#agent-agent) for
+defaults and bounds.

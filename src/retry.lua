@@ -3,6 +3,19 @@ local time = require("time")
 local retry = {}
 local fields = { "retry_policy", "start_to_close_timeout", "schedule_to_close_timeout" }
 local MAX_SAFE_ATTEMPTS = 9007199254740991
+local MAX_AGENT_STEP_ATTEMPTS = 10
+local MAX_AGENT_STEP_INTERVAL_MS = 60000
+local AGENT_STEP_RETRY_FIELDS = {
+    initial_interval = true,
+    maximum_interval = true,
+    backoff_coefficient = true,
+    maximum_attempts = true,
+}
+local TRANSIENT_PROVIDER_KINDS = {
+    [errors.UNAVAILABLE] = true,
+    [errors.RATE_LIMITED] = true,
+    [errors.TIMEOUT] = true,
+}
 
 local function finite(value)
     return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
@@ -68,11 +81,59 @@ function retry.normalize(config)
     return normalized, nil
 end
 
+function retry.normalize_agent_step_retry(raw)
+    if raw == nil then return nil, nil end
+    if type(raw) ~= "table" then return nil, "arena.step_retry must be a table" end
+    for key in pairs(raw) do
+        if not AGENT_STEP_RETRY_FIELDS[key] then
+            return nil, "arena.step_retry has unsupported field: " .. tostring(key)
+        end
+    end
+    local initial, err = duration(raw.initial_interval == nil and "1s" or raw.initial_interval, "initial_interval")
+    if err then return nil, err end
+    initial = initial :: number
+    if initial > MAX_AGENT_STEP_INTERVAL_MS then
+        return nil, "initial_interval must be at most 60s"
+    end
+    local default_max = math.min(initial * 100, MAX_AGENT_STEP_INTERVAL_MS)
+    local maximum, max_err = duration(raw.maximum_interval == nil and default_max or raw.maximum_interval,
+        "maximum_interval")
+    if max_err then return nil, max_err end
+    maximum = maximum :: number
+    if maximum > MAX_AGENT_STEP_INTERVAL_MS then
+        return nil, "maximum_interval must be at most 60s"
+    end
+    if maximum < initial then return nil, "maximum_interval must be at least initial_interval" end
+    local coefficient = raw.backoff_coefficient == nil and 2.0 or raw.backoff_coefficient
+    if not finite(coefficient) or coefficient < 1 then return nil, "backoff_coefficient must be finite and >= 1" end
+    local attempts = raw.maximum_attempts == nil and 3 or raw.maximum_attempts
+    if not finite(attempts) or attempts < 1 or attempts > MAX_AGENT_STEP_ATTEMPTS or attempts % 1 ~= 0 then
+        return nil, "maximum_attempts must be an integer between 1 and " .. tostring(MAX_AGENT_STEP_ATTEMPTS)
+    end
+    return {
+        initial_interval = initial,
+        maximum_interval = maximum,
+        backoff_coefficient = coefficient,
+        maximum_attempts = attempts,
+    }, nil
+end
+
+function retry.is_transient_provider_error(outcome)
+    if type(outcome) ~= "table" then return false end
+    if outcome.retryable ~= true then return false end
+    return TRANSIENT_PROVIDER_KINDS[outcome.kind] == true
+end
+
 function retry.validate(config, node_type)
     config = config or {}
     if node_type ~= "func" and node_type ~= "userspace.dataflow.node.func:node" then
         for _, field in ipairs(fields) do
             if config[field] ~= nil then return nil, field .. " is supported only on func nodes" end
+        end
+        if (node_type == "agent" or node_type == "userspace.dataflow.node.agent:node")
+            and type(config.arena) == "table" and config.arena.step_retry ~= nil then
+            local _, step_err = retry.normalize_agent_step_retry(config.arena.step_retry)
+            if step_err then return nil, step_err end
         end
         return true, nil
     end

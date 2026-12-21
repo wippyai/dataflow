@@ -129,7 +129,8 @@ function FlowBuilder:agent(agent_id, config)
             exit_schema = arena_config.exit_schema,
             exit_func_id = arena_config.exit_func_id,
             tools = arena_config.tools,
-            context = arena_config.context
+            context = arena_config.context,
+            step_retry = arena_config.step_retry
         },
         inputs = config.inputs,
         active_traits = config.active_traits,

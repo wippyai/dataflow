@@ -63,7 +63,12 @@ local function run_step_retry_case(opts)
             submit = function(_, _, _) return {} end,
         },
         data_reader = { with_dataflow = function() return query end },
-        process = { listen = function() return {} end, send = function() return true end },
+        process = {
+            listen = function()
+                return { receive = function() return { response_data = {} }, true end }
+            end,
+            send = function() return true end,
+        },
     } :: any) :: any
 
     local original_persist = n.persist_data
@@ -84,11 +89,13 @@ local function run_step_retry_case(opts)
         get_config = function() return { current_agent_id = instance.id, current_model = instance.model } end,
     }
 
+    local prompt_builds = 0
     local builder = {}
     for _, method in ipairs({ "with_arena_config", "with_initial_input", "with_pending_history" }) do
         builder[method] = function(self) return self end
     end
     builder.build_prompt = function()
+        prompt_builds = prompt_builds + 1
         return {
             get_messages = function() return { { role = "user" } } end,
             add_system = function() end,
@@ -126,6 +133,7 @@ local function run_step_retry_case(opts)
         waits = waits,
         error_records = error_records,
         lifecycle_calls = lifecycle_calls,
+        prompt_builds = prompt_builds,
     }
 end
 
@@ -160,6 +168,7 @@ local function define_tests()
 
             test.is_true(stored.success)
             test.eq(stats.step_calls, 3)
+            test.eq(stats.prompt_builds, 1)
             test.eq(#stats.waits, 2)
             test.eq(stats.waits[1], 250)
             test.eq(stats.waits[2], 500)
