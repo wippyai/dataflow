@@ -127,11 +127,13 @@ while [ "$attempts" -lt 200 ]; do
                               AND d.type = 'agent.observation' AND $slow_call)
             LIMIT 1;" 2>/dev/null || true)
     elif [ "$scenario" = "approval_guard" ]; then
-        # The first step is done and the second runs.
+        # The first step is done, the second runs, and the third, which asks for
+        # approval, has not started.
         phase1=$(query "SELECT a.dataflow_id || '|' || a.owner_epoch
             FROM dataflow_activations a WHERE a.desired_active
               AND (SELECT COUNT(*) FROM dataflow_nodes n WHERE n.dataflow_id = a.dataflow_id AND n.status = 'completed') = 1
               AND (SELECT COUNT(*) FROM dataflow_nodes n WHERE n.dataflow_id = a.dataflow_id AND n.status = 'running') = 1
+              AND (SELECT COUNT(*) FROM dataflow_nodes n WHERE n.dataflow_id = a.dataflow_id AND n.status = 'pending') = 1
             LIMIT 1;" 2>/dev/null || true)
     elif [ "$scenario" = "stable_prefix" ]; then
         # The switch is committed and the first request of the new agent is in flight,

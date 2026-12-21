@@ -37,13 +37,16 @@ local function commands_of(spec: Spec): any
     elseif spec.step == "retry" then
         builder:func(target, { context = context, retry_policy = { maximum_attempts = 3, initial_interval = "10ms" } })
     elseif spec.step == "after" then
-        builder:func(PASS):func(target, { context = context })
+        builder:to("first"):func(PASS):as("first"):to("last", "passed")
+            :func(target, { context = context, inputs = { required = { "passed" } } }):as("last")
     elseif spec.step == "restart" then
-        -- The second step holds the run open for the restart; the refusal of the
-        -- third is routed to the output, so the run completes.
-        builder:func(PASS)
-            :func("app.approval_guard:hold", { context = { hold_ms = spec.hold_ms or 10 } })
-            :func(target, { context = context }):to("@success"):error_to("@success")
+        -- The second step holds the run open for the restart, and the third waits
+        -- for it. Its refusal is routed to the output, so the run completes.
+        builder:to("first"):func(PASS):as("first"):to("hold", "passed")
+            :func("app.approval_guard:hold", { context = { hold_ms = spec.hold_ms or 10 },
+                inputs = { required = { "passed" } } }):as("hold"):to("last", "held")
+            :func(target, { context = context, inputs = { required = { "held" } } }):as("last")
+            :to("@success"):error_to("@success")
     elseif spec.step == "nested" then
         builder:func("app.approval_guard:start_nested", { context = context })
     elseif spec.step == "cycle" then
