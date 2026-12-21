@@ -823,6 +823,47 @@ local function define_tests()
             end)
         end)
 
+        describe("Artifacts Method", function()
+            it("lists the artifacts agents created through their control, with title, content and render type", function()
+                mock_deps.data_reader.with_dataflow = function(dataflow_id)
+                    test.eq(dataflow_id, "test-workflow-id")
+                    return {
+                        with_data_types = function(_self, data_type)
+                            test.eq(data_type, consts.DATA_TYPE.ARTIFACT)
+                            return {
+                                all = function()
+                                    return {
+                                        { key = "Report", content = "# Report", content_type = "text/markdown",
+                                            metadata = { title = "Report", artifact_type = "standalone", comment = "Weekly", created_in_control = true } },
+                                        { key = "Other", content = "not from control", content_type = "text/plain", metadata = {} },
+                                    }
+                                end
+                            }
+                        end
+                    }
+                end
+                local test_client = client.new(mock_deps)
+                local artifacts, err = test_client:artifacts("test-workflow-id")
+                test.is_nil(err)
+                test.eq(#artifacts, 1)
+                test.eq(artifacts[1].title, "Report")
+                test.eq(artifacts[1].content, "# Report")
+                test.eq(artifacts[1].content_type, "text/markdown")
+                test.eq(artifacts[1].type, "standalone")
+                test.eq(artifacts[1].description, "Weekly")
+                test.eq(artifacts[1].instructions, false)
+            end)
+
+            it("returns the reader's failure", function()
+                mock_deps.data_reader.with_dataflow = function()
+                    return { with_data_types = function() return { all = function() return nil, "reader down" end } end }
+                end
+                local artifacts, err = client.new(mock_deps):artifacts("test-workflow-id")
+                test.is_nil(artifacts)
+                test.contains(tostring(err), "reader down")
+            end)
+        end)
+
         describe("Output Method", function()
             local test_client: any
 

@@ -73,4 +73,25 @@ entries:
       client: userspace.dataflow:client
       consts: userspace.dataflow:consts
       artifact_function: userspace.dataflow.session:artifact_function
+      delegation_result: userspace.dataflow.session:delegation_result
     method: handle
+
+  # userspace.dataflow.session:delegation_result
+  - name: delegation_result
+    kind: library.lua
+    meta:
+      comment: The result a delegation returns to the session, with the artifacts its delegated agent created.
+    source: file://delegation_result.lua
+
+  # userspace.dataflow.session:delegation_result_test
+  - name: delegation_result_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: dataflow
+      comment: A delegation result carries the delegated agent's artifacts and never a control the output wrote.
+    source: file://delegation_result_test.lua
+    method: run_tests
+    imports:
+      test: wippy.test:test
+      delegation_result: userspace.dataflow.session:delegation_result

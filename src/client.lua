@@ -400,6 +400,43 @@ function methods:output(dataflow_id)
     return outputs, nil
 end
 
+-- The artifacts the agents of a workflow created through their tool control
+-- (data of type artifact written by the agent node), as
+-- { title, content, content_type, type, description, instructions = false } in the reader's order.
+function methods:artifacts(dataflow_id)
+    if not dataflow_id or dataflow_id == "" then
+        return nil, "Dataflow ID is required"
+    end
+    if not self._deps.data_reader then
+        return nil, "Data reader dependency not available"
+    end
+
+    local rows, rows_err = self._deps.data_reader.with_dataflow(dataflow_id)
+        :with_data_types(consts.DATA_TYPE.ARTIFACT)
+        :all()
+    if rows_err then
+        return nil, "Failed to fetch workflow artifacts: " .. tostring(rows_err)
+    end
+
+    local artifacts = {}
+    for _, row in ipairs(rows or {}) do
+        local metadata = type(row.metadata) == "table" and row.metadata or {}
+        if metadata.created_in_control and type(row.content) == "string" then
+            table.insert(artifacts, {
+                title = metadata.title or row.key or "Untitled",
+                content = row.content,
+                content_type = row.content_type,
+                type = metadata.artifact_type,
+                description = metadata.comment,
+                -- The chat that delegated shows it as its own artifact message: its
+                -- agent never saw the call that made it, so it cannot place an embed tag.
+                instructions = false,
+            })
+        end
+    end
+    return artifacts, nil
+end
+
 -- Start workflow asynchronously
 function methods:start(dataflow_id, options)
     options = options or {}
