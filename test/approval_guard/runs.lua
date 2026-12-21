@@ -41,8 +41,8 @@ local function commands_of(spec: Spec): any
     elseif spec.step == "restart" then
         -- The second step holds the run open for the restart; the refusal of the
         -- third is routed to the output, so the run completes.
-        builder:func(PASS, { args = { message = "first" } })
-            :func(PASS, { args = { message = "second", delay_ms = spec.hold_ms or 10 } })
+        builder:func(PASS)
+            :func(PASS, { input_transform = { message = "'second'", delay_ms = tostring(spec.hold_ms or 10) } })
             :func(target, { context = context }):to("@success"):error_to("@success")
     elseif spec.step == "nested" then
         builder:func("app.approval_guard:start_nested", { context = context })
