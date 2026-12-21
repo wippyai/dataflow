@@ -1,3 +1,5 @@
+local approval = require("approval")
+
 local func = {}
 
 local ERROR_MISSING_FUNC_ID = "MISSING_FUNC_ID"
@@ -380,7 +382,9 @@ local function execute_call(n, config, normalized, input_data)
             execution_context.attempt = attempt
             execution_context.idempotency_key = n.dataflow_id .. ":" .. n.node_id
         end
-        local executor = func._deps.funcs.new():with_context(execution_context)
+        local refused = approval.refusal(n.approval_guard, config.func_id, input_data)
+        if refused then return nil, final_call_failure(n, refused, record) end
+        local executor = func._deps.funcs.new():with_context(approval.stamp(execution_context, n.approval_guard))
         local timeout = normalized.start_to_close_timeout
         if remaining then timeout = math.min(timeout or remaining, remaining) end
         local payload, call_err = call_once(executor, config.func_id, input_data, timeout)

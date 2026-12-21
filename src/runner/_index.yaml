@@ -27,6 +27,7 @@ entries:
       - time
       - logger
     imports:
+      approval: userspace.dataflow:approval
       activation_repo: userspace.dataflow.persist:activation_repo
       commit: userspace.dataflow.persist:commit
       consts: userspace.dataflow:consts
@@ -286,6 +287,7 @@ entries:
       - uuid
       - time
     imports:
+      approval: userspace.dataflow:approval
       commit: userspace.dataflow.persist:commit
       consts: userspace.dataflow:consts
       data_reader: userspace.dataflow.persist:data_reader

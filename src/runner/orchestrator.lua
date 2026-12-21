@@ -2,6 +2,7 @@ local uuid = require("uuid")
 local json = require("json")
 local time = require("time")
 local consts = require("consts")
+local approval = require("approval")
 local logger = require("logger"):named("dataflow.orchestrator")
 
 local orchestrator = {
@@ -293,7 +294,8 @@ local function execute_single_node(state, node_info)
         dataflow_id = state.dataflow_id,
         node_id = node_id,
         node = node_data,
-        path = path
+        path = path,
+        approval_guard = state.workflow_state:get_dataflow_metadata()[approval.KEY]
     })
 
     if not pid then

@@ -172,6 +172,7 @@ entries:
       - funcs
       - logger
     imports:
+      approval: userspace.dataflow:approval
       retry: userspace.dataflow:retry
       agent_ref: userspace.dataflow:agent_ref
       node_reader: userspace.dataflow.persist:node_reader

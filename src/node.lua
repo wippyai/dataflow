@@ -239,6 +239,7 @@ function node.new(args, deps: NodeDeps?)
         dataflow_id = args.dataflow_id,
         node = args.node or {},
         path = args.path or table.create(1, 0),
+        approval_guard = args.approval_guard,
 
         _config = (args.node and args.node.config) or {},
         data_targets = (args.node and args.node.config and args.node.config.data_targets) or table.create(0, 0),

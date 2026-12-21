@@ -142,6 +142,7 @@ entries:
       - json
       - time
     imports:
+      approval: userspace.dataflow:approval
       retry: userspace.dataflow:retry
       child_output: userspace.dataflow:child_output
       consts: userspace.dataflow:consts

@@ -56,6 +56,7 @@ test-static:
 		echo "dataflow execution must inherit the exact caller actor and scope"; \
 		exit 1; \
 	fi
+	@./scripts/direct-calls.sh
 	@if rg --files-without-match "test\.run_cases\(" src --glob '*_test.lua' | rg -q .; then \
 		echo "every source test must execute through test.run_cases"; \
 		rg --files-without-match "test\.run_cases\(" src --glob '*_test.lua'; \

@@ -30,6 +30,7 @@ entries:
       - time
       - uuid
     imports:
+      approval: userspace.dataflow:approval
       child_output: userspace.dataflow:child_output
       consts: userspace.dataflow:consts
       data_reader: userspace.dataflow.persist:data_reader

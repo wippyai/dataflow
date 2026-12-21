@@ -78,6 +78,20 @@ Node failures retain native error kind, message, retryability, and details in th
 
 Error routes use the same condition, transform, and data validation as output routes. A routing failure queues no data from that routing batch. `n:fail` stores and returns `{ message = <routing failure>, error = <original error> }` in the node's error payload and returns that payload as its second result. The original error retains all its fields, including its native `cause`. Workflow failure details carry the same payload. Valid conditional routes keep their existing behavior.
 
+## Approval guard
+
+A tool can ask for approval before it runs (`meta.approval`, see `wippy/agent`). Nobody can be asked inside a workflow, so a run that an agent started from a chat refuses such a function. The host sets the context key `tool_approval_guard` on the calls it releases:
+
+- `client:create_workflow` stores the key in the run's metadata when the creating context or the given metadata holds it. No metadata update removes it.
+- Every node of the run gets it, also after a restart, and passes it on in the context of its calls. A run that such a call creates takes it over.
+- Agent steps refuse the tool call and the agent goes on. A function step, a cycle, a parallel item or reduction step and an agent's exit function get a typed failure: `tool_approval_required`, or `tool_approval_unchecked` when the function's entry can't be read.
+
+A run without the key calls its functions unchecked, as a run started by a person, a schedule or an event does.
+
+`userspace.dataflow:approval_check` reads the called function's entry with a right of its own, so the run's actor needs no `registry.get` on it. The host must allow the actors of its runs `funcs.call` on `userspace.dataflow:approval_check`. Without that right a guarded run refuses every function call with "could not be checked".
+
+`scripts/direct-calls.sh` lists every place in this module that calls a registry function itself. A new one that calls a function named by an author must ask `approval.refusal` first.
+
 ## Func retries
 
 Func config accepts Temporal's `start_to_close_timeout`,
