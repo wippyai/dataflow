@@ -797,6 +797,25 @@ local function define_tests()
                 test.eq(returned_error.cause.details.model, cause.details.model)
             end)
 
+            it("keeps the text and the kind of a refused orchestrator call", function()
+                mock_deps.funcs.new = function()
+                    local executor = {}
+                    function executor:with_actor() return self end
+                    function executor:with_scope() return self end
+                    function executor:call()
+                        return nil, errors.new({ kind = errors.PERMISSION_DENIED, message = "call denied", retryable = false })
+                    end
+                    return executor
+                end
+
+                local result, err = test_client:execute("existing-workflow-123")
+
+                test.is_nil(result)
+                test.eq(tostring(err), "Failed to execute workflow: call denied")
+                test.is_true(errors.is(err, errors.PERMISSION_DENIED))
+                test.is_false(err:retryable())
+            end)
+
             it("should handle orchestrator returning workflow failure", function()
                 mock_deps.funcs.new = function()
                     local executor = {}
@@ -1110,6 +1129,28 @@ local function define_tests()
                 test.contains(err, "database unavailable")
                 test.eq(#captured_calls.process_spawn, 0)
             end)
+
+            for _, case in ipairs({
+                { name = "activation", text = "Failed to activate workflow: Service unavailable", arrange = function(cause)
+                    mock_deps.commit.request_activation = function() return nil, cause end
+                end },
+                { name = "ownership read", arrange = function(cause)
+                    mock_deps.dataflow_repo.get_by_user = function() return nil, cause end
+                end, text = "Failed to authorize workflow activation: failed to load owned workflow: Service unavailable" },
+            }) do
+                it("keeps the text and the kind of a failed " .. case.name, function()
+                    case.arrange(errors.new({ kind = errors.UNAVAILABLE, message = "Service unavailable",
+                        retryable = true, details = { code = "X" } }))
+
+                    local dataflow_id, err = test_client:start("existing-workflow-456")
+
+                    test.is_nil(dataflow_id)
+                    test.eq(tostring(err), case.text)
+                    test.is_true(errors.is(err, errors.UNAVAILABLE))
+                    test.is_true(err:retryable())
+                    test.eq(err:details().code, "X")
+                end)
+            end
 
             it("should refuse a terminal activation", function()
                 mock_deps.commit.request_activation = function()
