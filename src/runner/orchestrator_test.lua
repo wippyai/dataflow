@@ -342,19 +342,21 @@ local function define_tests()
         end)
 
         it("arms a parked yield under the run's approval guard", function()
-            local seen: any = {}
-            local executor: any = {}
-            executor.with_actor = function() return executor end
-            executor.with_scope = function() return executor end
-            executor.with_context = function(_self, context) seen.context = context; return executor end
-            executor.call = function(_self, ref) seen.ref = ref end
-            local state: any = { runtime = { funcs = { new = function() return executor end } }, actor = {}, scope = {} }
-            test.is_nil(orchestrator.arm_parked_yield(state, { ref = "example:arm" }))
-            test.is_nil(seen.context)
-            state.approval_guard = { set_by = "host" }
-            test.is_nil(orchestrator.arm_parked_yield(state, { ref = "example:arm" }))
-            test.eq(seen.ref, "example:arm")
-            test.eq(seen.context.tool_approval_guard.set_by, "host", "what the arm starts keeps the guard")
+            local function arm(guard: any): any
+                local seen: any = {}
+                local executor: any = {}
+                executor.with_actor = function() return executor end
+                executor.with_scope = function() return executor end
+                executor.with_context = function(_self, context) seen.context = context; return executor end
+                executor.call = function(_self, ref) seen.ref = ref end
+                local err = orchestrator.arm_parked_yield({ runtime = { funcs = { new = function() return executor end } },
+                    actor = {}, scope = {}, approval_guard = guard }, { ref = "example:arm" })
+                test.is_nil(err)
+                test.eq(seen.ref, "example:arm")
+                return seen.context
+            end
+            test.is_nil(arm(nil))
+            test.eq(arm({ set_by = "host" }).tool_approval_guard.set_by, "host", "what the arm starts keeps the guard")
         end)
     end)
 end
