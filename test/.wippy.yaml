@@ -154,6 +154,8 @@ override:
   "userspace.dataflow.node.agent:agent_recovery_completion_test:security.policies": [app:test_policy]
   "userspace.dataflow.inspection_test:test:security.actor.id": dataflow.test
   "userspace.dataflow.inspection_test:test:security.policies": [app:test_policy]
+  "userspace.dataflow.api_test:test:security.actor.id": dataflow.test
+  "userspace.dataflow.api_test:test:security.policies": [app:test_policy]
   "app:node_decode_test:security.actor.id": dataflow.test
   "app:node_decode_test:security.policies": [app:test_policy]
   "app:wait_for_boot:security.actor.id": dataflow.test

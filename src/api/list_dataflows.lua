@@ -69,6 +69,11 @@ local function handler()
         return
     end
 
+    -- The stored execution identity (policies, actor metadata) is for the engine only.
+    for _, dataflow in ipairs(dataflows or {}) do
+        dataflow.actor_context = nil
+    end
+
     res:set_content_type(http.CONTENT.JSON)
     res:set_status(http.STATUS.OK)
     res:write_json({
