@@ -222,6 +222,55 @@ local function define_tests()
             test.eq(node.config.arena.tool_calling, "none")
         end)
 
+        it("preserves arena.step_retry through the agent builder and nested templates", function()
+            local policy = { maximum_attempts = 4, initial_interval = "500ms", maximum_interval = "5s" }
+            local template = (flow.template() :: any):agent("example.agent", {
+                arena = { prompt = "Work.", step_retry = policy },
+            })
+            for _, builder in ipairs({
+                (flow.create() :: any):with_input({}):agent("example.agent", {
+                    arena = { prompt = "Work.", step_retry = policy },
+                }),
+                (flow.create() :: any):with_input({ items = { 1 } }):parallel({
+                    source_array_key = "items",
+                    template = template,
+                }),
+                (flow.create() :: any):with_input({}):cycle({
+                    template = template,
+                    max_iterations = 2,
+                }),
+            }) do
+                local result, err = compiler.compile(builder.operations, {})
+                test.is_nil(err)
+                local found = false
+                for _, node in pairs(result.graph.nodes) do
+                    if node.node_type == "userspace.dataflow.node.agent:node" then
+                        found = true
+                        test.eq(node.config.arena.step_retry.maximum_attempts, 4)
+                        test.eq(node.config.arena.step_retry.initial_interval, "500ms")
+                        test.eq(node.config.arena.step_retry.maximum_interval, "5s")
+                    end
+                end
+                test.is_true(found)
+            end
+        end)
+
+        it("rejects invalid arena.step_retry in the agent builder and compiler", function()
+            local ok, builder_err = pcall(function()
+                (flow.create() :: any):agent("example.agent", {
+                    arena = { step_retry = { maximum_attempts = 0 } },
+                })
+            end)
+            test.is_false(ok)
+            test.contains(tostring(builder_err), "maximum_attempts")
+
+            local _, compile_err = compiler.compile({
+                { type = "agent", config = { agent_id = "example.agent", arena = { step_retry = { maximum_attempts = 11 } } } },
+            }, {})
+            test.not_nil(compile_err)
+            test.contains(compile_err, "maximum_attempts")
+        end)
+
         it("compiles rolling parallel scheduling", function()
             local template = (flow.template() :: any):func("example.process")
             local builder = (flow.create() :: any)

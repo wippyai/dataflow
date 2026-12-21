@@ -107,6 +107,91 @@ local function define_tests()
             test.is_false(retry.decide({}, cause, 1, 0, 0).retry)
         end)
     end)
+
+    describe("Agent step retry policy", function()
+        it("leaves step retry off when omitted and normalizes bounded defaults", function()
+            local policy, err = retry.normalize_agent_step_retry(nil)
+            test.is_nil(err)
+            test.is_nil(policy)
+
+            policy, err = retry.normalize_agent_step_retry({})
+            test.is_nil(err)
+            test.eq(policy.initial_interval, 1000)
+            test.eq(policy.maximum_interval, 60000)
+            test.eq(policy.backoff_coefficient, 2)
+            test.eq(policy.maximum_attempts, 3)
+
+            policy, err = retry.normalize_agent_step_retry({
+                initial_interval = "50ms",
+                backoff_coefficient = 1.5,
+                maximum_interval = "5s",
+                maximum_attempts = 4,
+            })
+            test.is_nil(err)
+            test.eq(policy.initial_interval, 50)
+            test.eq(policy.backoff_coefficient, 1.5)
+            test.eq(policy.maximum_interval, 5000)
+            test.eq(policy.maximum_attempts, 4)
+
+            local small, small_err = retry.normalize_agent_step_retry({ initial_interval = 25 })
+            test.is_nil(small_err)
+            test.eq(small.maximum_interval, 2500)
+        end)
+
+        for _, case in ipairs({
+            { name = "non-table", raw = true, match = "step_retry" },
+            { name = "zero attempts", raw = { maximum_attempts = 0 }, match = "maximum_attempts" },
+            { name = "excessive attempts", raw = { maximum_attempts = 11 }, match = "maximum_attempts" },
+            { name = "fractional attempts", raw = { maximum_attempts = 2.5 }, match = "maximum_attempts" },
+            { name = "invalid initial_interval", raw = { initial_interval = "0s" }, match = "initial_interval" },
+            { name = "oversized initial_interval", raw = { initial_interval = "61s" }, match = "initial_interval" },
+            { name = "oversized maximum_interval", raw = { maximum_interval = "61s" }, match = "maximum_interval" },
+            { name = "maximum_interval below initial_interval", raw = { initial_interval = "2s", maximum_interval = "1s" }, match = "maximum_interval" },
+            { name = "backoff_coefficient below 1", raw = { backoff_coefficient = 0.5 }, match = "backoff_coefficient" },
+            { name = "unknown field", raw = { jitter = true }, match = "jitter" },
+        }) do
+            it("rejects " .. case.name, function()
+                local policy, err = retry.normalize_agent_step_retry(case.raw)
+                test.is_nil(policy)
+                test.not_nil(err)
+                test.contains(err, case.match)
+            end)
+        end
+
+        for _, case in ipairs({
+            { name = "Unavailable retryable=true", outcome = { kind = errors.UNAVAILABLE, retryable = true, message = "no ready replica" }, expected = true },
+            { name = "RateLimited retryable=true", outcome = { kind = errors.RATE_LIMITED, retryable = true, message = "too many requests" }, expected = true },
+            { name = "Timeout retryable=true", outcome = { kind = errors.TIMEOUT, retryable = true, message = "timed out" }, expected = true },
+            { name = "Unavailable retryable=false", outcome = { kind = errors.UNAVAILABLE, retryable = false, message = "no ready replica" }, expected = false },
+            { name = "Unavailable retryable=nil", outcome = { kind = errors.UNAVAILABLE, message = "no ready replica" }, expected = false },
+            { name = "Canceled retryable=true", outcome = { kind = errors.CANCELED, retryable = true, message = "canceled" }, expected = false },
+            { name = "Internal retryable=true", outcome = { kind = errors.INTERNAL, retryable = true, message = "internal" }, expected = false },
+            { name = "Invalid retryable=true", outcome = { kind = errors.INVALID, retryable = true, message = "bad request" }, expected = false },
+            { name = "PermissionDenied retryable=false", outcome = { kind = errors.PERMISSION_DENIED, retryable = false, message = "payment required" }, expected = false },
+            { name = "NotFound retryable=false", outcome = { kind = errors.NOT_FOUND, retryable = false, message = "model not found" }, expected = false },
+            { name = "plain text containing 503", outcome = retry.extract_error("HTTP 503: no ready replica"), expected = false },
+        }) do
+            it("classifies transient provider error: " .. case.name, function()
+                test.eq(retry.is_transient_provider_error(case.outcome), case.expected)
+            end)
+        end
+
+        it("validates arena.step_retry on agent nodes while keeping func retry fields func-only", function()
+            local ok, err = retry.validate({ arena = { step_retry = { maximum_attempts = 3 } } }, "agent")
+            test.is_true(ok)
+            test.is_nil(err)
+
+            ok, err = retry.validate({ arena = { step_retry = { maximum_attempts = 0 } } }, "userspace.dataflow.node.agent:node")
+            test.is_nil(ok)
+            test.not_nil(err)
+            test.contains(err, "maximum_attempts")
+
+            ok, err = retry.validate({ retry_policy = {} }, "agent")
+            test.is_nil(ok)
+            test.not_nil(err)
+            test.contains(err, "only on func")
+        end)
+    end)
 end
 
 return test.run_cases(define_tests)
