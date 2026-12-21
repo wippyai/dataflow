@@ -217,49 +217,27 @@ function methods:create_workflow(commands, options)
     return dataflow_id, nil
 end
 
--- Execute workflow synchronously
-function methods:execute(dataflow_id, options)
-    options = options or {}
-    local fetch_output = options.fetch_output
-    if fetch_output == nil then
-        fetch_output = true
-    end
+local function terminal_activation_error(activation)
+    return "Failed to activate workflow in terminal state: " .. tostring(activation.status)
+end
 
-    if not dataflow_id or dataflow_id == "" then
-        return nil, "Dataflow ID is required"
-    end
-
-    -- Prepare orchestrator arguments
-    local orchestrator_args = {
+-- Persist a durable activation request. A terminal workflow accepts none and
+-- answers its status.
+function methods:_request_activation(dataflow_id, options, commit_options)
+    local launch_args = {
         dataflow_id = dataflow_id
     }
 
     if options.init_func_id then
-        orchestrator_args.init_func_id = options.init_func_id
+        launch_args.init_func_id = options.init_func_id
     end
 
     if options.on_complete then
-        orchestrator_args.on_complete = options.on_complete
+        launch_args.on_complete = options.on_complete
     end
 
-    -- Execute via funcs
-    local executor = self._deps.funcs.new()
-    local actor, actor_err = self:_actor_for_workflow(dataflow_id)
-    if actor_err then
-        return nil, "Failed to execute workflow: " .. tostring(actor_err)
-    end
-    if actor then
-        executor = executor:with_actor(actor)
-    end
-    executor = executor:with_scope(self._scope)
-
-    -- Fence the synchronous attempt only after ownership validation. Do not
-    -- notify the overseer before this direct call can register its orchestrator.
     local activation, activation_err = self._deps.commit.request_activation(
-        dataflow_id,
-        orchestrator_args,
-        { notify = false }
-    )
+        dataflow_id, launch_args, commit_options)
     if activation_err then
         return nil, "Failed to activate workflow: " .. tostring(activation_err)
     end
@@ -267,30 +245,91 @@ function methods:execute(dataflow_id, options)
         return nil, "Failed to activate workflow: invalid activation result"
     end
     if activation.terminal == true then
-        return nil, "Failed to activate workflow in terminal state: " .. tostring(activation.status)
+        return { dataflow_id = dataflow_id, terminal = true, status = activation.status }, nil
     end
-    local activation_generation = tonumber(activation.generation)
-    if not activation_generation or activation_generation < 1 or activation_generation % 1 ~= 0 then
+    return {
+        dataflow_id = dataflow_id,
+        terminal = false,
+        generation = tonumber(activation.generation),
+        launch_args = launch_args,
+    }, nil
+end
+
+-- Check ownership and persist the activation that wait() runs. The activation
+-- is durable when this returns, and the caller owns its start: it passes the
+-- activation to wait() or to release(). The overseer's safety scan starts an
+-- activation whose caller is gone.
+function methods:activate(dataflow_id, options)
+    options = options or {}
+
+    if not dataflow_id or dataflow_id == "" then
+        return nil, "Dataflow ID is required"
+    end
+
+    local _, actor_err = self:_actor_for_workflow(dataflow_id)
+    if actor_err then
+        return nil, "Failed to execute workflow: " .. tostring(actor_err)
+    end
+
+    -- Notifying the overseer here would let it start the orchestrator before
+    -- wait() registers its own.
+    local activation, activation_err = self:_request_activation(dataflow_id, options, { notify = false })
+    if not activation then return nil, activation_err end
+    local generation = activation.generation
+    if not activation.terminal and (not generation or generation < 1 or generation % 1 ~= 0) then
         return nil, "Failed to activate workflow: invalid activation generation"
     end
-    orchestrator_args.activation_generation = activation_generation
+    return activation, nil
+end
+
+-- Hand an activation to the overseer, which starts the workflow.
+function methods:release(activation)
+    if type(activation) ~= "table" then
+        return nil, "Workflow activation is required"
+    end
+    if activation.terminal == true then return true, nil end
+    return self._deps.commit.notify_activation(activation.dataflow_id, activation.generation)
+end
+
+-- Run an activation in the caller and return the workflow result. When another
+-- orchestrator owns the workflow, the result is pending.
+function methods:wait(activation, options)
+    if type(activation) ~= "table" then
+        return nil, "Workflow activation is required"
+    end
+    if activation.terminal == true then
+        return nil, terminal_activation_error(activation)
+    end
+    options = options or {}
+    local fetch_output = options.fetch_output
+    if fetch_output == nil then
+        fetch_output = true
+    end
+    local dataflow_id = activation.dataflow_id
+
+    local orchestrator_args = { activation_generation = activation.generation }
+    for key, value in pairs(activation.launch_args) do orchestrator_args[key] = value end
+
+    local executor = self._deps.funcs.new()
+        :with_actor(self._actor)
+        :with_scope(self._scope)
 
     local call_ok, orch_result, err = pcall(function()
         return executor:call(consts.ORCHESTRATOR, orchestrator_args)
     end)
 
     if not call_ok then
-        pcall(self._deps.commit.notify_activation, dataflow_id, activation_generation)
+        pcall(self.release, self, activation)
         return nil, "Failed to execute workflow: " .. tostring(orch_result)
     end
 
     if err then
-        pcall(self._deps.commit.notify_activation, dataflow_id, activation_generation)
+        pcall(self.release, self, activation)
         return nil, "Failed to execute workflow: " .. err
     end
 
     if not orch_result then
-        pcall(self._deps.commit.notify_activation, dataflow_id, activation_generation)
+        pcall(self.release, self, activation)
         return nil, "No result returned from orchestrator"
     end
 
@@ -336,6 +375,13 @@ function methods:execute(dataflow_id, options)
     end
 
     return result, nil
+end
+
+-- Execute workflow synchronously
+function methods:execute(dataflow_id, options)
+    local activation, err = self:activate(dataflow_id, options)
+    if not activation then return nil, err end
+    return self:wait(activation, options)
 end
 
 -- Get workflow output data as key=>value pairs
@@ -452,29 +498,9 @@ function methods:start(dataflow_id, options)
     workflow, ownership_err = self:_ensure_workflow_context(workflow)
     if not workflow then return nil, "Failed to prepare workflow activation: " .. tostring(ownership_err) end
 
-    -- Prepare orchestrator arguments
-    local orchestrator_args = {
-        dataflow_id = dataflow_id
-    }
-
-    if options.init_func_id then
-        orchestrator_args.init_func_id = options.init_func_id
-    end
-
-    if options.on_complete then
-        orchestrator_args.on_complete = options.on_complete
-    end
-
-    local activation, activation_err = self._deps.commit.request_activation(dataflow_id, orchestrator_args)
-    if activation_err then
-        return nil, "Failed to activate workflow: " .. tostring(activation_err)
-    end
-    if type(activation) ~= "table" then
-        return nil, "Failed to activate workflow: invalid activation result"
-    end
-    if activation.terminal == true then
-        return nil, "Failed to activate workflow in terminal state: " .. tostring(activation.status)
-    end
+    local activation, activation_err = self:_request_activation(dataflow_id, options)
+    if not activation then return nil, activation_err end
+    if activation.terminal then return nil, terminal_activation_error(activation) end
 
     return dataflow_id, nil
 end
