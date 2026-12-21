@@ -459,6 +459,6 @@ entries:
   - name: dep.wippy.session
     kind: ns.dependency
     meta:
-      description: "Session artifact persistence"
+      description: "Session artifact persistence and the tool approval state of a chat"
     component: "wippy/session"
-    version: "*"
+    version: ">=v0.7.3"

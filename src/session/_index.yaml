@@ -31,6 +31,8 @@ entries:
     source: file://state_view_artifact.lua
     modules:
       - json
+    imports:
+      approval_projection: wippy.session.approval:projection
 
   # userspace.dataflow.session:state_view_artifact_test
   - name: state_view_artifact_test
