@@ -5,6 +5,21 @@
 * Preserve an agent node's successful fallback route across iterations and recovery, clearing it when the configured agent or model changes. Requires Agent 0.5.5 or later.
 * Wake an existing orchestrator when it claims a signal generation. A clean exit that released an older generation no longer fails newly activated work; actual owner crashes still fail without restarting the workflow.
 
+## [0.7.49](https://github.com/wippyai/dataflow/compare/v0.7.48...v0.7.49) (2026-12-21)
+
+
+### Features
+
+* **client:** activate and wait for a workflow in two steps ([9bc519f](https://github.com/wippyai/dataflow/commit/9bc519f4666b3fb10cce414cbbe5dc70b039654a))
+* **client:** activate and wait for a workflow in two steps ([fcc0f3a](https://github.com/wippyai/dataflow/commit/fcc0f3a920dc3ff8869044ceec2e4b05b43b30da))
+
+
+### Bug Fixes
+
+* **retention:** a pass that removes nothing is logged at debug ([ac2b24f](https://github.com/wippyai/dataflow/commit/ac2b24f8f70dcdf5ecb0badb93c7c0d91f8db0bf))
+* **retention:** a pass that removes nothing is logged at debug ([e1207c9](https://github.com/wippyai/dataflow/commit/e1207c9017668cd89bf96edc46ba2409c7bd9c4c))
+* **session:** the state view reads its run again when the connection is back ([b7ffd32](https://github.com/wippyai/dataflow/commit/b7ffd325361d840e85ee30bc5ced19b4a61f57b7))
+
 ## [0.7.48](https://github.com/wippyai/dataflow/compare/v0.7.47...v0.7.48) (2026-12-21)
 
 
