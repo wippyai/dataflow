@@ -3,6 +3,7 @@
 # A place that calls a function a workflow or an agent names asks
 # approval.refusal first; the others call this module's own functions or a hook
 # the host sets. A new place is added here with its reason.
+# The check counts lines per file: it notices an added call, not one exchanged for another.
 set -eu
 cd "$(dirname -- "$0")/.."
 
