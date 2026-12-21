@@ -132,12 +132,12 @@ local function define_tests()
             test.eq(calls(scenario, "marked"), 0)
         end)
 
-        -- A member with every right except those the policy takes away.
+        -- A member with every right except those the named policy leaves out.
         local function member_without(name: string): any
             local actor = assert(security.new_actor(uuid.v7(), { role = "user" }))
             local scope = assert(security.new_scope({
-                assert(security.policy("app:test_policy")),
                 assert(security.policy(NS .. name .. "_policy")),
+                assert(security.policy(NS .. "settings_read_policy")),
             }))
             local db = assert(sql.get("app:db"))
             local _, schema_err = authority.create_schema(db)
@@ -145,7 +145,7 @@ local function define_tests()
             local tokens = assert(security.token_store("app.await_authority:tokens"))
             local _, insert_err = db:execute([[INSERT INTO await_authority_subjects
                 (subject_id, groups_json, active, credential_id, token) VALUES ($1, $2, 1, $1, $3)]],
-                { actor:id(), assert(json.encode({ "app:test_runtime", NS .. name })), assert(tokens:create(actor, scope)) })
+                { actor:id(), assert(json.encode({ NS .. name })), assert(tokens:create(actor, scope)) })
             db:release()
             test.is_nil(insert_err)
             return funcs.new():with_actor(actor):with_scope(scope)

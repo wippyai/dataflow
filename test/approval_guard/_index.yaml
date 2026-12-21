@@ -64,17 +64,34 @@ entries:
     kind: security.policy
     groups: [app.approval_guard:no_registry_read]
     policy:
-      resources: "app.approval_guard:*"
-      actions: [registry.get, registry.find]
-      effect: deny
+      resources: '*'
+      actions: '*'
+      conditions:
+        - field: action
+          operator: nin
+          value: [registry.get, registry.find]
+      effect: allow
+
+  - name: settings_read_policy
+    kind: security.policy
+    meta: {comment: The read right the live execution authority needs from every caller.}
+    groups: [app.approval_guard:no_registry_read, app.approval_guard:no_check]
+    policy:
+      resources: userspace.dataflow:execution_authority_settings
+      actions: registry.get
+      effect: allow
 
   - name: no_check_policy
     kind: security.policy
     groups: [app.approval_guard:no_check]
     policy:
-      resources: "wippy.agent:approval_check"
-      actions: funcs.call
-      effect: deny
+      resources: '*'
+      actions: '*'
+      conditions:
+        - field: resource
+          operator: ne
+          value: wippy.agent:approval_check
+      effect: allow
 
   - name: test
     kind: function.lua
