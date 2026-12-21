@@ -447,7 +447,8 @@
                     </div>
                 </div>
             </div>
-            <div x-show="!initialLoading && !error" class="p-3 dataflow-tree">
+            <p x-show="isolated" class="p-3 text-sm text-surface-700 dark:text-surface-300">The steps of this run can't be shown in this chat.</p>
+            <div x-show="!initialLoading && !error && !isolated" class="p-3 dataflow-tree">
                 <template x-for="node in flatNodes" :key="node.node_id">
                     <div x-html="renderNode(node)"></div>
                 </template>
@@ -458,7 +459,10 @@
 <script>
     document.addEventListener('alpine:init', () => {
         Alpine.data('dataflowStateApp', () => ({
-            initialLoading: true,
+            // A chat that isolates its content gives this page an origin of its own and no
+            // token, so the page can read nothing of the run.
+            isolated: window.origin === 'null',
+            initialLoading: window.origin !== 'null',
             isUpdating: false,
             dataflow: {},
             flatNodes: [],
@@ -474,6 +478,7 @@
             collapsedSections: {},
 
             init() {
+                if (this.isolated) return;
                 this.initWippyApi();
                 this.$nextTick(() => {
                     this.$watch('$store.app', (app) => {
