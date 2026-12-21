@@ -83,7 +83,7 @@ Error routes use the same condition, transform, and data validation as output ro
 A tool can ask for approval before it runs (`meta.approval`, see `wippy/agent`). Nobody can be asked inside a workflow, so a run that an agent started from a chat refuses such a function. The host sets the context key `tool_approval_guard` on the calls it releases:
 
 - `client:create_workflow` stores the key in the run's metadata when the creating context or the given metadata holds it. No metadata update removes it.
-- Every node of the run gets it, also after a restart, and passes it on in the context of its calls. A run that such a call creates takes it over.
+- Every node of the run gets it, also after a restart, and passes it on in the context of its calls. A run that such a call creates takes it over. A park arm runs under it too.
 - Agent steps refuse the tool call and the agent goes on. A function step, a cycle, a parallel item or reduction step and an agent's exit function get a typed failure: `tool_approval_required`, or `tool_approval_unchecked` when the function's entry can't be read.
 
 A run without the key calls its functions unchecked, as a run started by a person, a schedule or an event does.

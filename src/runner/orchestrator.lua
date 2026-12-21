@@ -50,6 +50,7 @@ type OrchestratorState = {
     final_status: string?,
     completion_hook_fired: boolean?,
     reschedule_requested: boolean?,
+    approval_guard: any,
     runtime: Runtime,
 }
 
@@ -57,6 +58,7 @@ type ParkArmState = {
     runtime: any,
     actor: any,
     scope: any,
+    approval_guard: any,
 }
 
 local TERMINAL_STATUS = {
@@ -295,7 +297,7 @@ local function execute_single_node(state, node_info)
         node_id = node_id,
         node = node_data,
         path = path,
-        approval_guard = state.workflow_state:get_dataflow_metadata()[approval.KEY]
+        approval_guard = state.approval_guard
     })
 
     if not pid then
@@ -779,6 +781,9 @@ local function arm_parked_yield(state: ParkArmState, arm: any, idempotency_key: 
     local executor = state.runtime.funcs.new()
         :with_actor(state.actor)
         :with_scope(state.scope)
+    if state.approval_guard ~= nil then
+        executor = executor:with_context(approval.stamp(nil, state.approval_guard))
+    end
     local arm_args = {}
     for key, value in pairs(type(declaration.args) == "table" and declaration.args or {}) do arm_args[key] = value end
     -- Reserved by Dataflow: retries across any number of process crashes must
@@ -1281,6 +1286,7 @@ local function run(args, runtime_override: any?)
         actor = nil,
         scope = nil,
         on_complete_id = nil,
+        approval_guard = nil,
         activation_generation = activation_generation,
         running = true,
         exit_result = nil,
@@ -1391,6 +1397,7 @@ local function run(args, runtime_override: any?)
     local runtime_state: OrchestratorState = state
 
     local dataflow_metadata = workflow_state:get_dataflow_metadata() or {}
+    state.approval_guard = dataflow_metadata[approval.KEY]
     local metadata_hook = dataflow_metadata.on_complete
     if type(metadata_hook) == "string" and metadata_hook ~= "" then
         state.on_complete_id = metadata_hook
