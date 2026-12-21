@@ -70,6 +70,21 @@ Each deletion commits one whole family. The optional retention service uses the
 same deletion for terminal families past `finished_retention_days` whose root
 has no owner handler. Diagnostic retention has its own window.
 
+## Synchronous runs in two steps
+
+`client:execute(id, options)` is `client:activate(id, options)` followed by
+`client:wait(activation, options)`. A caller that records the start of a run
+does it between the two. `activate` checks ownership and persists the activation;
+`init_func_id` and `on_complete` belong to it. It returns `{ dataflow_id,
+terminal, generation }`, or `terminal = true` and the `status` of a workflow that
+has ended. `wait` runs the activation and returns the result `execute` returns;
+`fetch_output` belongs to it. When another orchestrator owns the workflow, the
+result has `pending = true`.
+
+A caller that does not wait calls `client:release(activation)`, and the overseer
+starts the workflow at once. When the caller is gone, the overseer's safety scan
+starts it within 30 seconds.
+
 ## Workflow failure details
 
 `client:execute` keeps the failure message in `result.error` and the `WorkflowFailed` error message. The optional `error_details` array appears in both the result and the error's details. Each record identifies its node and error. Routed errors also retain the original `node_error` alongside the transformed `error`, preserving the declared output shape. The orchestrator persists these details and includes them in its existing completion hook.

@@ -250,6 +250,8 @@ override:
   "userspace.dataflow.runner:workflow_state_test:security.policies": [app:test_policy]
   "userspace.dataflow.template:graph_test:security.actor.id": dataflow.test
   "userspace.dataflow.template:graph_test:security.policies": [app:test_policy]
+  "userspace.dataflow:activation_test:security.actor.id": dataflow.test
+  "userspace.dataflow:activation_test:security.policies": [app:test_policy]
   "userspace.dataflow:agent_ref_test:security.actor.id": dataflow.test
   "userspace.dataflow:agent_ref_test:security.policies": [app:test_policy]
   "userspace.dataflow:client_test:security.actor.id": dataflow.test
