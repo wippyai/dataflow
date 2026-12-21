@@ -1,5 +1,6 @@
 local ctx = require("ctx")
 local store = require("store")
+local time = require("time")
 
 local function count(name: string): number
     local calls = assert(store.get("app.approval_guard:calls"))
@@ -21,6 +22,11 @@ end
 function M.plain()
     count("plain")
     return { ran = true }
+end
+
+function M.hold()
+    time.sleep(tostring(math.floor(ctx.get("hold_ms") :: number)) .. "ms")
+    return { held = true }
 end
 
 function M.flaky()

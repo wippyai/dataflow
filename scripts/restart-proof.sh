@@ -223,7 +223,7 @@ fi
 [ -n "$phase1" ] || { echo "timed out waiting for first runtime ownership" >&2
     tail -40 "$phase1_log" >&2
     query "SELECT 'run', status, metadata FROM dataflows;" >&2 || true
-    query "SELECT 'node', type, status, metadata FROM dataflow_nodes;" >&2 || true
+    query "SELECT 'node', type, status, metadata, created_at, updated_at FROM dataflow_nodes;" >&2 || true
     exit 1
 }
 

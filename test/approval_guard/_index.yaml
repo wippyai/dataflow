@@ -20,7 +20,7 @@ entries:
       input_schema: {type: object, properties: {}}
     source: file://fixture.lua
     method: marked
-    modules: &fixture_modules [ctx, store]
+    modules: &fixture_modules [ctx, store, time]
 
   - name: plain
     kind: function.lua
@@ -39,6 +39,13 @@ entries:
     meta: {test_only: true, comment: Fails on its first call of a scenario.}
     source: file://fixture.lua
     method: flaky
+    modules: *fixture_modules
+
+  - name: hold
+    kind: function.lua
+    meta: {test_only: true, comment: Holds a run open for the hold_ms of its context.}
+    source: file://fixture.lua
+    method: hold
     modules: *fixture_modules
 
   - name: run
