@@ -292,6 +292,7 @@ entries:
       dataflow_repo: userspace.dataflow.persist:dataflow_repo
       node_reader: userspace.dataflow.persist:node_reader
       ops: userspace.dataflow.persist:ops
+      retry: userspace.dataflow:retry
     
   # userspace.dataflow.runner:workflow_state_test
   - name: workflow_state_test

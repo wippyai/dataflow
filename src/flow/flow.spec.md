@@ -646,6 +646,24 @@ calls a tool or is truncated resets the count. The count is node state, so a
 resumed node continues it. The failure routes through `error_targets` like
 every other node failure.
 
+**`retry_policy` / `schedule_to_close_timeout` (optional):** Carry a step over a
+provider that refuses it for the moment. The fields and defaults are those of
+[the func policy](#func-attempt-timeouts-and-retry-policy); the window needs a
+policy, and `start_to_close_timeout` is rejected. A step retries on a `retryable`
+error of kind `Unavailable`, `RateLimited` or `Timeout`. Attempts and window count
+per step, committed tool results are kept, and the run releases its processes while
+it waits. Without a policy a refused step fails the node.
+
+```lua
+retry_policy = {initial_interval = "15s", maximum_interval = "2m", maximum_attempts = 0},
+schedule_to_close_timeout = "15m",
+```
+
+`before_step` hooks run again for each attempt and `activate` hooks each time the
+node resumes. `client:execute` returns while the run waits, so a caller that needs
+the answer in the same call leaves the policy out. Delegated agents take the policy
+of the node that delegates.
+
 **`active_traits` / `active_tools` (optional):** Override the selected agent's
 active capability lists for this node. An empty list explicitly disables the
 corresponding capabilities; omission keeps the selected agent's configuration.
@@ -1368,9 +1386,11 @@ Functions returning anything else cannot participate in dataflow composition.
 
 ## Func attempt timeouts and retry policy
 
-Only func nodes accept `start_to_close_timeout`, `schedule_to_close_timeout` and
-`retry_policy`. The builder, compiler (including templates), and raw `CREATE_NODE`
-validation reject these fields on other node kinds, including agent, cycle,
+Func nodes accept `start_to_close_timeout`, `schedule_to_close_timeout` and
+`retry_policy`. Agent nodes accept `retry_policy` with an optional
+`schedule_to_close_timeout`, applied to each model step as described under
+[Agent](#agent-agent). The builder, compiler (including templates), and raw
+`CREATE_NODE` validation reject these fields on other node kinds, including cycle,
 parallel, signal, state and custom await nodes.
 
 ```lua
