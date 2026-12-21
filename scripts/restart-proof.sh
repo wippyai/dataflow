@@ -12,7 +12,7 @@ runtime_pid=""
 restart_wippy="${WIPPY:-wippy}"
 dialect="${DATAFLOW_RESTART_DIALECT:-sqlite}"
 scenario="${DATAFLOW_RESTART_SCENARIO:-rolling}"
-case "$scenario" in rolling|behavior|parallel_tools|stable_prefix|round_children|round_delegate|round_both|round_rerun|round_double_kill|round_yield|round_settle|round_yield_commands|round_artifact|round_command_delegate|round_yield_delegate|round_staggered_children|round_output_only) ;; *) echo "unsupported restart scenario" >&2; exit 1 ;; esac
+case "$scenario" in rolling|behavior|parallel_tools|stable_prefix|round_children|round_delegate|round_both|round_rerun|round_double_kill|round_yield|round_settle|round_yield_commands|round_artifact|round_command_delegate|round_yield_delegate|round_staggered_children|round_output_only|provider_pause) ;; *) echo "unsupported restart scenario" >&2; exit 1 ;; esac
 pg_host="${DATAFLOW_PG_HOST:-127.0.0.1}"
 pg_port="${DATAFLOW_PG_PORT:-5432}"
 pg_database="${DATAFLOW_PG_DATABASE:-dataflow_restart_test}"
@@ -75,7 +75,7 @@ start_runtime() {
             set -- --profile restart_round_children \
                 --override "app:restart_probe.create:method=create_$scenario" \
                 --override "app:restart_probe.observe:method=observe_$scenario" ;;
-        round_*) set -- --profile "restart_$scenario" ;;
+        round_*|provider_pause) set -- --profile "restart_$scenario" ;;
         *) set -- ;;
     esac
     if [ "$dialect" = "postgres" ]; then
@@ -103,6 +103,62 @@ fi
 
 cd "$test_dir"
 start_runtime restart_create "$phase1_log"
+
+if [ "$scenario" = "provider_pause" ]; then
+    if [ "$dialect" = "postgres" ]; then
+        retry_value() { echo "(n.metadata::jsonb #>> '{func_retry,$1}')"; }
+        metric_text="convert_from(store_value, 'UTF8')"
+    else
+        retry_value() { echo "json_extract(n.metadata, '$.func_retry.$1')"; }
+        metric_text="CAST(store_value AS TEXT)"
+    fi
+    wait_for() {
+        found=""
+        attempts=0
+        while [ "$attempts" -lt "$2" ]; do
+            found=$(query "$1" 2>/dev/null || true)
+            [ -n "$found" ] && return 0
+            attempts=$((attempts + 1))
+            sleep 0.1
+        done
+        return 1
+    }
+    metric() { query "SELECT $metric_text FROM restart_recovery_store WHERE store_key = 'agent_recovery:provider-pause:$1';"; }
+
+    # The run is parked: its node waits and its wake is stored.
+    wait_for "SELECT n.dataflow_id || '|' || $(retry_value wait_until) FROM dataflow_nodes n
+        JOIN dataflow_wakes w ON w.dataflow_id = n.dataflow_id
+        WHERE n.status = 'waiting' AND $(retry_value wait_until) IS NOT NULL LIMIT 1;" 400 || {
+        echo "the refused step did not park" >&2
+        tail -80 "$phase1_log" >&2
+        exit 1
+    }
+    dataflow_id=${found%%|*}
+    deadline=${found#*|}
+    kill -KILL "$runtime_pid"
+    wait "$runtime_pid" 2>/dev/null || true
+    runtime_pid=""
+    [ "$(date +%s)" -lt "$(date -d "$deadline" +%s)" ] || { echo "the wait ended before the kill" >&2; exit 1; }
+
+    start_runtime restart_observe "$phase2_log"
+    wait_for "SELECT status FROM dataflows WHERE dataflow_id = '$dataflow_id' AND status LIKE 'completed%';" 600 || {
+        echo "the parked run did not finish after the restart" >&2
+        tail -80 "$phase2_log" >&2
+        exit 1
+    }
+    finished=$(date +%s)
+    yields=$(query "SELECT COUNT(*) FROM dataflow_data WHERE dataflow_id = '$dataflow_id' AND type = 'node.yield'
+        AND key LIKE '%:retry:2:1';")
+    outputs=$(query "SELECT COUNT(*) FROM dataflow_data WHERE dataflow_id = '$dataflow_id' AND type = 'dataflow.output';")
+    verdict="$found|$(metric llm_calls)|$(metric tool_attempts)|$yields|$outputs"
+    [ "$verdict" = "completed|3|1|1|1" ] || {
+        echo "the restart repeated or lost work: status|calls|tool runs|waits|outputs = $verdict" >&2
+        exit 1
+    }
+    [ "$finished" -ge "$(date -d "$deadline" +%s)" ] || { echo "the run resumed before its deadline" >&2; exit 1; }
+    echo "$dialect provider pause restart proof passed: $dataflow_id resumed at $deadline"
+    exit 0
+fi
 
 phase1=""
 attempts=0

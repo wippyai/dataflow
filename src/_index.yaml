@@ -1,4 +1,4 @@
-version: "0.7.48" # x-release-please-version
+version: "0.7.49" # x-release-please-version
 namespace: userspace.dataflow
 
 entries:
@@ -72,6 +72,25 @@ entries:
     imports:
       child_output: userspace.dataflow:child_output
       consts: userspace.dataflow:consts
+      test: wippy.test:test
+    method: run_tests
+
+  # userspace.dataflow:activation_test
+  - name: activation_test
+    kind: function.lua
+    meta:
+      name: Activation Tests
+      type: test
+      comment: Runs workflows whose activation is waited for, released, superseded or abandoned.
+      group: Workflow
+    source: file://activation_test.lua
+    modules:
+      - uuid
+      - time
+    imports:
+      client: userspace.dataflow:client
+      consts: userspace.dataflow:consts
+      data_reader: userspace.dataflow.persist:data_reader
       test: wippy.test:test
     method: run_tests
 

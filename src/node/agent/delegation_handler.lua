@@ -159,8 +159,12 @@ function delegation_handler.create_child_node(parent_node_sdk, delegation, deleg
     local parent_id = type(delegation.context) == "table" and delegation.context.from_agent_id or nil
     local author = type(parent_id) == "string" and parent_id ~= "" and {kind = "agent", id = parent_id} or {kind = "system"}
 
+    -- A delegate belongs to the run of its parent and waits for the provider under the same policy.
+    local parent_config = parent_node_sdk:config() or {}
     local child_config = {
         agent = delegation.agent_id,
+        retry_policy = parent_config.retry_policy,
+        schedule_to_close_timeout = parent_config.schedule_to_close_timeout,
         arena = {
             prompt = delegation.system_prompt or "Complete the delegated task",
             max_iterations = delegation.max_iterations or session_context.max_iterations or

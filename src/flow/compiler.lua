@@ -176,6 +176,8 @@ function FlowGraph:create_template_nodes(template, parent_node_id)
             local config = {
                 agent = op.config.agent_id,
                 model = op.config.model,
+                retry_policy = op.config.retry_policy,
+                schedule_to_close_timeout = op.config.schedule_to_close_timeout,
                 arena = op.config.arena,
                 inputs = op.config.inputs,
                 active_traits = op.config.active_traits,
@@ -488,6 +490,8 @@ function compiler.build_graph(operations, session_context)
             local config = {
                 agent = op.config.agent_id,
                 model = op.config.model,
+                retry_policy = op.config.retry_policy,
+                schedule_to_close_timeout = op.config.schedule_to_close_timeout,
                 arena = op.config.arena,
                 inputs = op.config.inputs,
                 active_traits = op.config.active_traits,

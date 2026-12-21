@@ -119,6 +119,8 @@ function FlowBuilder:agent(agent_id, config)
     local agent_config = {
         agent_id = agent_id ~= "" and agent_id or nil,
         model = config.model,
+        retry_policy = config.retry_policy,
+        schedule_to_close_timeout = config.schedule_to_close_timeout,
         arena = {
             prompt = arena_config.prompt,
             max_iterations = arena_config.max_iterations or DEFAULTS.AGENT_MAX_ITERATIONS,

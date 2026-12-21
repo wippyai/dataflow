@@ -70,6 +70,21 @@ Each deletion commits one whole family. The optional retention service uses the
 same deletion for terminal families past `finished_retention_days` whose root
 has no owner handler. Diagnostic retention has its own window.
 
+## Synchronous runs in two steps
+
+`client:execute(id, options)` is `client:activate(id, options)` followed by
+`client:wait(activation, options)`. A caller that records the start of a run
+does it between the two. `activate` checks ownership and persists the activation;
+`init_func_id` and `on_complete` belong to it. It returns `{ dataflow_id,
+terminal, generation }`, or `terminal = true` and the `status` of a workflow that
+has ended. `wait` runs the activation and returns the result `execute` returns;
+`fetch_output` belongs to it. When another orchestrator owns the workflow, the
+result has `pending = true`.
+
+A caller that does not wait calls `client:release(activation)`, and the overseer
+starts the workflow at once. When the caller is gone, the overseer's safety scan
+starts it within 30 seconds.
+
 ## Workflow failure details
 
 `client:execute` keeps the failure message in `result.error` and the `WorkflowFailed` error message. The optional `error_details` array appears in both the result and the error's details. Each record identifies its node and error. Routed errors also retain the original `node_error` alongside the transformed `error`, preserving the declared output shape. The orchestrator persists these details and includes them in its existing completion hook.
@@ -89,7 +104,9 @@ interval of 100 times the initial interval, three attempts (counting the first
 attempt), and an empty `non_retryable_error_types` list. An explicit
 `maximum_attempts = 0` removes the count limit only when a positive
 `schedule_to_close_timeout` bounds the overall retry window.
-Other node kinds reject these declarations.
+Agent nodes accept `retry_policy` and `schedule_to_close_timeout`, see
+[Agent provider pauses](#agent-provider-pauses). Other node kinds reject these
+declarations.
 
 Backoff after attempt n is `min(initial_interval * backoff_coefficient^(n-1),
 maximum_interval)`, without jitter. Retries stop at the attempt limit or when the
@@ -122,3 +139,31 @@ and orchestrator processes during backoff, including waits of an hour or more.
 Stored yields without the marker keep their existing behavior. See
 [the flow specification](flow/flow.spec.md#func-attempt-timeouts-and-retry-policy)
 for the declaration and exact defaults.
+
+## Agent provider pauses
+
+An agent node with a `retry_policy` waits when its model provider refuses a step
+for the moment, with the same durable backoff as a func. A step retries when the
+error is `retryable` and its kind is `Unavailable`, `RateLimited` or `Timeout`;
+every other refusal fails the node at once. Without a policy a refused step fails
+the node, and a synchronous caller gets the error directly.
+
+Each step has its own attempts and its own window. The window starts with the
+step's first attempt. Committed actions, observations and tool results stay: only
+the refused model call runs again. The record of a retried step is `func_retry`
+with the iteration in `step`, and its backoff yield is
+`<node_id>:retry:<step>:<attempt>`. While the node waits, no node or orchestrator
+process runs and `status_message` says in fixed words that the provider is
+unavailable, limits requests or did not answer; the next attempt replaces it. The
+provider's own text stays in the retry record and the final failure.
+
+Lifecycle hooks follow the attempts. `before_step` runs again for each attempt of
+a step. `activate` runs again each time the node resumes after a wait, without a
+`deactivate` before it. Hooks with outside effects key them on the node and the
+iteration.
+
+The final failure has the code `AGENT_EXEC_FAILED`, the typed `cause`, `attempts`
+and `last_error`. After more than one attempt its message ends with the number of
+attempts and the seconds since the first one. A caller that needs its answer in
+the same call leaves the policy out: `client:execute` returns while the run waits.
+Delegated agents take the policy of the node that delegates.
