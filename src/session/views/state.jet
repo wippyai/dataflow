@@ -472,6 +472,7 @@
             eventsSubscribed: false,
             workflowEventHandler: null,
             workflowEventUnsubscribe: null,
+            reconnectUnsubscribe: null,
             nodeMap: {},
             expandedMetrics: {},
             collapsedSections: {},
@@ -1003,6 +1004,8 @@
                 console.log(`Subscribing to dataflow events for ${this.dataflowId}`);
                 this.workflowEventHandler = this.workflowEventHandler || this.handleWorkflowEvent.bind(this);
                 this.workflowEventUnsubscribe = this.wippyApi.on(`dataflow:${this.dataflowId}`, this.workflowEventHandler);
+                // Events of an interrupted connection are gone: the state is read once when it is back.
+                this.reconnectUnsubscribe = this.wippyApi.on('@reconnect', () => this.fetchWorkflowData());
                 this.eventsSubscribed = true;
 
                 document.addEventListener('toggle-metrics', (e) => {
@@ -1029,6 +1032,10 @@
                 if (this.workflowEventUnsubscribe) {
                     this.workflowEventUnsubscribe();
                     this.workflowEventUnsubscribe = null;
+                }
+                if (this.reconnectUnsubscribe) {
+                    this.reconnectUnsubscribe();
+                    this.reconnectUnsubscribe = null;
                 }
                 this.eventsSubscribed = false;
             },

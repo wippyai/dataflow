@@ -47,6 +47,7 @@ test-restart-postgres: test-static
 	./scripts/restart-proof.sh
 
 test-static:
+	node --test scripts/state_view_test.mjs
 	@command -v rg >/dev/null 2>&1 || { echo "test-static requires ripgrep (rg)"; exit 1; }
 	@if rg -n "keeper\\.views\\.dataflow|dataflow-link|Open full view" src/session/views/state.jet; then \
 		echo "dataflow state view must not link to keeper-owned UI"; \
