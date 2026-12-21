@@ -354,15 +354,6 @@ entries:
       - entry: userspace.dataflow.env:checkpoint_function_id
         path: ".default"
 
-  - name: session_artifact_func_id
-    kind: ns.requirement
-    meta:
-      description: "Function that creates the chat artifact for a dataflow started from a session: delegation and flow builder runs. It receives { dataflow_id, metadata } with session_id in the call context."
-    default: "userspace.dataflow.session:artifact"
-    targets:
-      - entry: userspace.dataflow.env:session_artifact_func_id
-        path: ".default"
-
   - name: process_host
     kind: ns.requirement
     meta:
