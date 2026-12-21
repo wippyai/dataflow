@@ -11,6 +11,12 @@ entries:
       retry: userspace.dataflow:retry
     method: run_tests
 
+  - name: failure
+    kind: library.lua
+    meta:
+      comment: Adds context to the text of a structured error and keeps its kind.
+    source: file://failure.lua
+
   - name: retry
     kind: library.lua
     meta:
@@ -59,6 +65,7 @@ entries:
       data_reader: userspace.dataflow.persist:data_reader
       dataflow_repo: userspace.dataflow.persist:dataflow_repo
       execution_frame: userspace.dataflow:execution_frame
+      failure: userspace.dataflow:failure
 
   # userspace.dataflow:child_output_test
   - name: child_output_test
