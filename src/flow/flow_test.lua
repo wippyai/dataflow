@@ -15,6 +15,23 @@ end
 
 local function define_tests()
     describe("flow builder", function()
+        it("keeps the failure text and the cause of a failed run", function()
+            local result, err = (flow.create() :: any)
+                :with_input({ kind = "Unavailable", message = "Service unavailable", retryable = true, details = { code = "X" } })
+                :func("userspace.dataflow.node.func:native_error_func")
+                :run()
+
+            test.is_nil(result)
+            test.eq(type(err), "userdata")
+            test.eq(err:kind(), "WorkflowFailed")
+            local failed = err:details().error_details[1]
+            test.eq(tostring(err), "Failed to execute workflow: Node [" .. failed.node_id .. "] failed: Service unavailable")
+            test.eq("run: " .. err, "run: " .. tostring(err))
+            test.eq(failed.error.cause.kind, "Unavailable")
+            test.is_true(failed.error.cause.retryable)
+            test.eq(failed.error.cause.details.code, "X")
+        end)
+
         for _, placement in ipairs({"root", "parallel", "cycle"}) do
             it("inlines reusable templates without retry fields in " .. placement, function()
                 local template = (flow.template() :: any):func("example:first", {context = {value = 7}})

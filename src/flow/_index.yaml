@@ -53,6 +53,7 @@ entries:
       agent_ref: userspace.dataflow:agent_ref
       df_client: userspace.dataflow:client
       df_compiler: userspace.dataflow.flow:compiler
+      failure: userspace.dataflow:failure
       retry: userspace.dataflow:retry
       df_consts: userspace.dataflow:consts
     method: flow
@@ -64,6 +65,7 @@ entries:
       suite: dataflow
       comment: Flow builder contract tests
     source: file://flow_test.lua
+    modules: [json]
     imports:
       test: wippy.test:test
       flow: userspace.dataflow.flow:flow

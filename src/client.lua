@@ -1,6 +1,7 @@
 local uuid = require("uuid")
 local time = require("time")
 local consts = require("dataflow_consts")
+local failure = require("failure")
 
 -- Get default dependencies (lazy loaded)
 local function get_default_deps()
@@ -95,7 +96,7 @@ function methods:_owned_workflow(dataflow_id)
 
     local workflow, err = self._deps.dataflow_repo.get_by_user(dataflow_id, self._actor_id)
     if err or type(workflow) ~= "table" then
-        return nil, "failed to load owned workflow: " .. tostring(err or "workflow not found")
+        return nil, failure.prefix("failed to load owned workflow: ", err or "workflow not found")
     end
     if workflow.actor_id ~= self._actor_id then
         return nil, "workflow actor differs from current actor"
@@ -148,8 +149,8 @@ function methods:_ensure_workflow_context(workflow)
     local persisted, persist_err = self._deps.dataflow_repo.capture_context_if_empty(
         workflow.dataflow_id, self._actor_id, identity.actor_context)
     if persist_err or type(persisted) ~= "table" then
-        return nil, "failed to persist workflow execution context: " ..
-            tostring(persist_err or "invalid persistence result")
+        return nil, failure.prefix("failed to persist workflow execution context: ",
+            persist_err or "invalid persistence result")
     end
     if persisted.actor_id ~= self._actor_id then
         return nil, "persisted workflow actor differs from current actor"
@@ -239,7 +240,7 @@ function methods:_request_activation(dataflow_id, options, commit_options)
     local activation, activation_err = self._deps.commit.request_activation(
         dataflow_id, launch_args, commit_options)
     if activation_err then
-        return nil, "Failed to activate workflow: " .. tostring(activation_err)
+        return nil, failure.prefix("Failed to activate workflow: ", activation_err)
     end
     if type(activation) ~= "table" then
         return nil, "Failed to activate workflow: invalid activation result"
@@ -268,7 +269,7 @@ function methods:activate(dataflow_id, options)
 
     local _, actor_err = self:_actor_for_workflow(dataflow_id)
     if actor_err then
-        return nil, "Failed to execute workflow: " .. tostring(actor_err)
+        return nil, failure.prefix("Failed to execute workflow: ", actor_err)
     end
 
     -- Notifying the overseer here would let it start the orchestrator before
@@ -320,12 +321,12 @@ function methods:wait(activation, options)
 
     if not call_ok then
         pcall(self.release, self, activation)
-        return nil, "Failed to execute workflow: " .. tostring(orch_result)
+        return nil, failure.prefix("Failed to execute workflow: ", orch_result)
     end
 
     if err then
         pcall(self.release, self, activation)
-        return nil, "Failed to execute workflow: " .. err
+        return nil, failure.prefix("Failed to execute workflow: ", err)
     end
 
     if not orch_result then
@@ -369,7 +370,7 @@ function methods:wait(activation, options)
     if fetch_output then
         local outputs, output_err = self:output(dataflow_id)
         if output_err then
-            return nil, "Failed to fetch workflow outputs: " .. output_err
+            return nil, failure.prefix("Failed to fetch workflow outputs: ", output_err)
         end
         result.data = outputs
     end
@@ -401,7 +402,7 @@ function methods:output(dataflow_id)
         :all()
 
     if output_err then
-        return nil, "Failed to fetch workflow outputs: " .. tostring(output_err)
+        return nil, failure.prefix("Failed to fetch workflow outputs: ", output_err)
     end
 
     if not output_data or #output_data == 0 then
@@ -461,7 +462,7 @@ function methods:artifacts(dataflow_id)
         :with_data_types(consts.DATA_TYPE.ARTIFACT)
         :all()
     if rows_err then
-        return nil, "Failed to fetch workflow artifacts: " .. tostring(rows_err)
+        return nil, failure.prefix("Failed to fetch workflow artifacts: ", rows_err)
     end
 
     local artifacts = {}
@@ -491,12 +492,12 @@ function methods:start(dataflow_id, options)
         return nil, "Dataflow ID is required"
     end
     local workflow, ownership_err = self:_owned_workflow(dataflow_id)
-    if not workflow then return nil, "Failed to authorize workflow activation: " .. tostring(ownership_err) end
+    if not workflow then return nil, failure.prefix("Failed to authorize workflow activation: ", ownership_err) end
     if TERMINAL_STATUS[workflow.status] then
         return nil, "Failed to activate workflow in terminal state: " .. tostring(workflow.status)
     end
     workflow, ownership_err = self:_ensure_workflow_context(workflow)
-    if not workflow then return nil, "Failed to prepare workflow activation: " .. tostring(ownership_err) end
+    if not workflow then return nil, failure.prefix("Failed to prepare workflow activation: ", ownership_err) end
 
     local activation, activation_err = self:_request_activation(dataflow_id, options)
     if not activation then return nil, activation_err end
@@ -549,7 +550,7 @@ function methods:cancel(dataflow_id, timeout)
             },
         },
     })
-    if update_err then return false, "Failed to cancel workflow: " .. update_err end
+    if update_err then return false, failure.prefix("Failed to cancel workflow: ", update_err) end
 
     local pid = self._deps.process.registry.lookup("dataflow." .. dataflow_id)
     local process_cancelled = false
@@ -622,7 +623,7 @@ function methods:terminate(dataflow_id)
 
     local result, update_err = self._deps.commit.execute(dataflow_id, uuid.v7(), update_commands)
     if update_err then
-        return false, "Failed to update workflow status: " .. update_err, info
+        return false, failure.prefix("Failed to update workflow status: ", update_err), info
     end
 
     info.status_updated = true
@@ -684,7 +685,7 @@ function methods:signal(dataflow_id, signal_id, data)
         })
     end
     workflow, get_err = self:_ensure_workflow_context(workflow)
-    if not workflow then return nil, "Cannot signal workflow: " .. tostring(get_err) end
+    if not workflow then return nil, failure.prefix("Cannot signal workflow: ", get_err) end
 
     -- 1. Write signal commit to outbox (durable, survives crashes)
     local op_id = uuid.v7()
@@ -702,7 +703,7 @@ function methods:signal(dataflow_id, signal_id, data)
     })
 
     if err then
-        return nil, "Failed to send signal: " .. tostring(err)
+        return nil, failure.prefix("Failed to send signal: ", err)
     end
 
     return result, nil
@@ -716,7 +717,7 @@ function methods:revive(dataflow_id)
         return nil, "Workflow ID is required"
     end
     local workflow, ownership_err = self:_owned_workflow(dataflow_id)
-    if not workflow then return nil, "Failed to authorize workflow revival: " .. tostring(ownership_err) end
+    if not workflow then return nil, failure.prefix("Failed to authorize workflow revival: ", ownership_err) end
     if TERMINAL_STATUS[workflow.status] then
         return nil, nil, {
             accepted = false,
@@ -738,7 +739,7 @@ function methods:revive(dataflow_id)
     end
 
     workflow, ownership_err = self:_ensure_workflow_context(workflow)
-    if not workflow then return nil, "Failed to prepare workflow revival: " .. tostring(ownership_err) end
+    if not workflow then return nil, failure.prefix("Failed to prepare workflow revival: ", ownership_err) end
 
     local activation, activation_err = self._deps.commit.request_activation(dataflow_id, {
         dataflow_id = dataflow_id

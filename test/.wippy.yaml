@@ -211,6 +211,8 @@ override:
   "userspace.dataflow.node.cycle:cycle_test:security.policies": [app:test_policy]
   "userspace.dataflow.node.func:func_child_output_test:security.actor.id": dataflow.test
   "userspace.dataflow.node.func:func_child_output_test:security.policies": [app:test_policy]
+  "userspace.dataflow.flow:flow_test:security.actor.id": dataflow.test
+  "userspace.dataflow.flow:flow_test:security.policies": [app:test_policy]
   "userspace.dataflow.node.func:func_test:security.actor.id": dataflow.test
   "userspace.dataflow.node.func:func_test:security.policies": [app:test_policy]
   "userspace.dataflow.node.func:node_test:security.actor.id": dataflow.test
