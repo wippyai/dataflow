@@ -5,6 +5,18 @@
 * Preserve an agent node's successful fallback route across iterations and recovery, clearing it when the configured agent or model changes. Requires Agent 0.5.5 or later.
 * Wake an existing orchestrator when it claims a signal generation. A clean exit that released an older generation no longer fails newly activated work; actual owner crashes still fail without restarting the workflow.
 
+## [0.7.46](https://github.com/wippyai/dataflow/compare/v0.7.45...v0.7.46) (2026-12-21)
+
+
+### Features
+
+* **session:** session_artifact_func_id requirement names the chat artifact function for session runs ([#166](https://github.com/wippyai/dataflow/issues/166)) ([f6151c6](https://github.com/wippyai/dataflow/commit/f6151c64d660e549fcad43692f7475954d6c06db))
+
+
+### Bug Fixes
+
+* **session:** return a delegated agent's artifacts with the delegation result ([#168](https://github.com/wippyai/dataflow/issues/168)) ([141bac8](https://github.com/wippyai/dataflow/commit/141bac8a1d36307b407dcfecf17b913b6ba65e5f))
+
 ## [0.7.45](https://github.com/wippyai/dataflow/compare/v0.7.44...v0.7.45) (2026-12-20)
 
 
