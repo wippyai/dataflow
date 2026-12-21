@@ -20,7 +20,8 @@ LIST
 # node/cycle/cycle.lua    step and continue function (both ask)
 # node/func/node.lua      step (asks)
 # node/parallel/...       item and reduction steps (ask)
-# runner/orchestrator.lua completion hook, park arm, init hook (host settings)
+# runner/orchestrator.lua completion hook and init hook (host settings); park arm: the
+#                         node's code names it, and it runs under the run's guard
 
 actual=$(grep -rcE 'funcs\.new\(\)|funcs\.call\(' src --include='*.lua' --exclude='*_test.lua' --exclude-dir=stub |
     grep -v ':0$' | LC_ALL=C sort | tr ':' ' ')
