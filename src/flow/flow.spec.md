@@ -1354,8 +1354,13 @@ Both `:run()` and `:start()` follow standard Lua error conventions:
 - `:start()` → `dataflow_id, nil`
 
 **Failure:**
-- `:run()` → `nil, error_message`
-- `:start()` → `nil, error_message`
+- `:run()` → `nil, err`
+- `:start()` → `nil, err`
+
+`tostring(err)` is the message. When the cause is a structured error, `err` is one
+too, with the kind, retryability and details of the cause; otherwise it is a string.
+A failed workflow has the kind `WorkflowFailed`, and `err:details().error_details`
+lists each failed node with its error.
 
 **Error categories:**
 - Compilation errors: "Compilation failed: ..."

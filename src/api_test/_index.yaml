@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+version: "1.0"
+namespace: userspace.dataflow.api_test
+
+entries:
+  - name: http
+    kind: library.lua
+    meta: {scope: dev}
+    source: file://http.lua
+    modules: [http]
+
+  - name: list_dataflows
+    kind: library.lua
+    meta: {scope: dev}
+    source: file://../api/list_dataflows.lua
+    modules: [security]
+    imports:
+      http: userspace.dataflow.api_test:http
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
+
+  - name: get_dataflow
+    kind: library.lua
+    meta: {scope: dev}
+    source: file://../api/get_dataflow.lua
+    modules: [security]
+    imports:
+      http: userspace.dataflow.api_test:http
+      data_reader: userspace.dataflow.persist:data_reader
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
+      node_reader: userspace.dataflow.persist:node_reader
+
+  - name: get_dataflow_nodes
+    kind: library.lua
+    meta: {scope: dev}
+    source: file://../api/get_dataflow_nodes.lua
+    modules: [security]
+    imports:
+      http: userspace.dataflow.api_test:http
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
+      node_reader: userspace.dataflow.persist:node_reader
+
+  - name: call
+    kind: function.lua
+    meta: {scope: dev}
+    source: file://call.lua
+    method: run
+    imports:
+      http: userspace.dataflow.api_test:http
+      list_dataflows: userspace.dataflow.api_test:list_dataflows
+      get_dataflow: userspace.dataflow.api_test:get_dataflow
+      get_dataflow_nodes: userspace.dataflow.api_test:get_dataflow_nodes
+
+  - name: test
+    kind: function.lua
+    meta: {type: test, suite: dataflow}
+    source: file://api_test.lua
+    method: run_tests
+    modules: [sql, uuid, json, time, security, funcs]
+    imports:
+      consts: userspace.dataflow:consts
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
+      test: wippy.test:test
