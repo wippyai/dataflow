@@ -135,6 +135,48 @@ local function define_tests()
                 test.eq(#n:created_data_ids(), case.write_error and 1 or 2)
             end)
         end
+
+        local function failed_load(load_err: any): any
+            local query = {}
+            for _, method in ipairs({ "with_nodes", "with_data_types", "order_by" }) do
+                query[method] = function(self) return self end
+            end
+            query.all = function() return {} end
+            local n = node_sdk.new({ node_id = "test_node", dataflow_id = "test_workflow",
+                node = { config = { agent = "test_agent", arena = { tool_calling = "auto", max_iterations = 1 } }, metadata = {} } }, {
+                commit = { execute = function() return {} end, submit = function() return {} end },
+                data_reader = { with_dataflow = function() return query end },
+                process = { listen = function() return {} end, send = function() return true end }
+            } :: any) :: any
+            n.inputs = function() return {} end
+            local saved_node, saved_ctx = node_sdk.new, agent_context.new
+            node_sdk.new = function() return n end
+            agent_context.new = function()
+                return { configure_delegate_tools = function() end, load_agent = function() return nil, load_err end }
+            end
+            local ok, result = pcall(agent_node.run, {})
+            node_sdk.new, agent_context.new = saved_node, saved_ctx
+            test.is_true(ok, tostring(result))
+            return result
+        end
+
+        it("keeps the typed cause of an agent that could not be loaded", function()
+            local result = failed_load(errors.new({ kind = errors.NOT_FOUND, retryable = false,
+                message = "The agent no longer exists", details = { code = "agent_not_found" } }))
+            test.is_false(result.success)
+            test.eq(result.error.code, agent_consts.ERROR.AGENT_LOAD_FAILED)
+            test.eq(result.error.message, "The agent no longer exists")
+            test.eq(result.error.cause.kind, errors.NOT_FOUND)
+            test.eq(result.error.cause.details.code, "agent_not_found")
+            test.eq(result.message, "Failed to load agent: The agent no longer exists")
+        end)
+
+        it("reports a plain load failure under the same code", function()
+            local result = failed_load("No agent found with name: test_agent")
+            test.eq(result.error.code, agent_consts.ERROR.AGENT_LOAD_FAILED)
+            test.eq(result.error.message, "No agent found with name: test_agent")
+            test.is_nil(result.error.cause)
+        end)
     end)
 end
 
