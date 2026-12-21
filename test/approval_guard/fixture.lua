@@ -4,7 +4,8 @@ local store = require("store")
 local function count(name: string): number
     local calls = assert(store.get("app.approval_guard:calls"))
     local key = tostring(ctx.get("scenario")) .. ":" .. name
-    local number = (tonumber(calls:get(key)) or 0) + 1
+    local seen = calls:get(key)
+    local number = (tonumber(seen) or 0) + 1
     assert(calls:set(key, number))
     calls:release()
     return number

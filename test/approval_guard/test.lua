@@ -21,9 +21,9 @@ local REFUSED = "Send letter needs your approval, and nobody can be asked inside
 
 local function calls(scenario: string, name: string): number
     local counts = assert(store.get(NS .. "calls"))
-    local number = tonumber(counts:get(scenario .. ":" .. name)) or 0
+    local seen = counts:get(scenario .. ":" .. name)
     counts:release()
-    return number
+    return tonumber(seen) or 0
 end
 
 local function run_as(executor: any, spec: any, guard: any): (any, string)
@@ -123,11 +123,12 @@ local function define_tests()
             test.eq(calls(scenario, "marked"), 0)
         end)
 
-        test.it("decides for a member who may call a function but not read its entry", function()
+        -- A member with every right except those the policy takes away.
+        local function member_without(name: string): any
             local actor = assert(security.new_actor(uuid.v7(), { role = "user" }))
             local scope = assert(security.new_scope({
                 assert(security.policy("app:test_policy")),
-                assert(security.policy(NS .. "no_registry_read_policy")),
+                assert(security.policy(NS .. name .. "_policy")),
             }))
             local db = assert(sql.get("app:db"))
             local _, schema_err = authority.create_schema(db)
@@ -135,13 +136,15 @@ local function define_tests()
             local tokens = assert(security.token_store("app.await_authority:tokens"))
             local _, insert_err = db:execute([[INSERT INTO await_authority_subjects
                 (subject_id, groups_json, active, credential_id, token) VALUES ($1, $2, 1, $1, $3)]],
-                { actor:id(), assert(json.encode({ "app:test_runtime", NS .. "no_registry_read" })),
-                    assert(tokens:create(actor, scope)) })
+                { actor:id(), assert(json.encode({ "app:test_runtime", NS .. name })), assert(tokens:create(actor, scope)) })
             db:release()
             test.is_nil(insert_err)
+            return funcs.new():with_actor(actor):with_scope(scope)
+        end
 
+        test.it("decides for a member who may call a function but not read its entry", function()
+            local member = member_without("no_registry_read")
             for _, step in ipairs({ "func", "cycle", "item", "reduction" }) do
-                local member = funcs.new():with_actor(actor):with_scope(scope)
                 local result, scenario = run_as(member, { step = step, target = PLAIN }, {})
                 test.is_true(result.success, step .. ": " .. tostring(result.error))
                 test.eq(calls(scenario, "plain"), 1, step)
@@ -149,6 +152,15 @@ local function define_tests()
                 test.eq(calls(scenario, "marked"), 0, step)
                 test.is_true(says_refused(result), step .. ": " .. tostring(result.error))
             end
+        end)
+
+        test.it("says that a call could not be checked for a member who may not call the check", function()
+            local member = member_without("no_check")
+            local result, scenario = run_as(member, { step = "func", target = PLAIN }, {})
+            test.eq(calls(scenario, "plain"), 0)
+            test.not_nil(string.find(assert(json.encode(result)), "could not be checked whether it needs your approval", 1, true))
+            result, scenario = run_as(member, { step = "func", target = PLAIN })
+            test.is_true(result.success, tostring(result.error))
         end)
     end)
 end

@@ -68,6 +68,14 @@ entries:
       actions: [registry.get, registry.find]
       effect: deny
 
+  - name: no_check_policy
+    kind: security.policy
+    groups: [app.approval_guard:no_check]
+    policy:
+      resources: "userspace.dataflow:approval_check"
+      actions: funcs.call
+      effect: deny
+
   - name: test
     kind: function.lua
     meta:
