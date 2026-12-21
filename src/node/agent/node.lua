@@ -2543,10 +2543,9 @@ local function run(args)
     local load_options = model_override and { model = model_override } or nil
     local agent_instance, agent_err = agent_ctx:load_agent(agent_to_load, load_options)
     if not agent_instance then
-        return n:fail({
-            code = agent_consts.ERROR.AGENT_LOAD_FAILED,
-            message = string.format(agent_consts.ERROR_MSG.AGENT_LOAD_FAILED, agent_err or "unknown error")
-        }, string.format(agent_consts.ERROR_MSG.AGENT_LOAD_FAILED, agent_err or "unknown error"))
+        agent_err = agent_err or "unknown error"
+        return n:fail({ code = agent_consts.ERROR.AGENT_LOAD_FAILED, message = agent_err },
+            string.format(agent_consts.ERROR_MSG.AGENT_LOAD_FAILED, tostring(agent_err)))
     end
 
     local agent_config = agent_ctx:get_config()
