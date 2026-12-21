@@ -87,7 +87,18 @@
             display: flex;
             align-items: center;
             flex: 1;
-            gap: 12px;
+            min-width: 0;
+            gap: 8px;
+            white-space: nowrap;
+        }
+        .node-title {
+            flex: 0 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .content-wrapper > :not(.node-title):not(.status-message) {
+            flex: none;
         }
         .node-icon {
             width: 16px;
@@ -151,7 +162,8 @@
             display: flex;
             align-items: center;
             font-size: 12px;
-            margin-left: 8px;
+            margin-left: auto;
+            white-space: nowrap;
         }
         .dark .collapse-toggle {
             color: rgb(156 163 175);
@@ -343,9 +355,12 @@
             display: none;
         }
         .status-message {
+            flex: 0 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
             font-size: 11px;
             color: rgb(107 114 128);
-            font-style: italic;
         }
         .dark .status-message {
             color: rgb(156 163 175);
@@ -712,6 +727,14 @@
                 };
             },
 
+            escapeHtml(value) {
+                return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+            },
+
+            countLabel(count, one, many) {
+                return `${count} ${count === 1 ? one : many}`;
+            },
+
             getNodeTitle(node) {
                 if (!node) return "Unknown Node";
                 if (node.metadata?.title) return node.metadata.title;
@@ -743,7 +766,7 @@
                     html += `<i class="node-icon ${statusClass} ${iconClass}"></i>`;
                 }
 
-                html += `</div><div class="content-wrapper"><span class="text-sm font-medium ${titleColorClass}">${nodeTitle}</span>${metrics}${toolSizes}${statusMsg}`;
+                html += `</div><div class="content-wrapper"><span class="node-title text-sm font-medium ${titleColorClass}" title="${this.escapeHtml(nodeTitle)}">${this.escapeHtml(nodeTitle)}</span>${metrics}${toolSizes}${statusMsg}`;
 
                 if (this.isMapReduceParent(node)) {
                     html += this.renderMapReduceSection(node);
@@ -769,7 +792,7 @@
                 if (iterationCount > 0) {
                     html += `<button class="collapse-toggle" onclick="this.dispatchEvent(new CustomEvent('toggle-section', { detail: '${node.node_id}', bubbles: true }))">
                         <i class="collapse-icon ti ti-chevron-right ${isCollapsed ? '' : 'expanded'}"></i>
-                        <span>${iterationCount} iterations</span>
+                        <span>${this.countLabel(iterationCount, 'iteration', 'iterations')}</span>
                     </button>`;
                 }
                 html += `</div></div>`;
@@ -798,7 +821,7 @@
                 if (iterationCount > 0) {
                     html += `<button class="collapse-toggle" onclick="this.dispatchEvent(new CustomEvent('toggle-section', { detail: '${node.node_id}', bubbles: true }))">
                         <i class="collapse-icon ti ti-chevron-right ${isCollapsed ? '' : 'expanded'}"></i>
-                        <span>${iterationCount} iterations</span>
+                        <span>${this.countLabel(iterationCount, 'iteration', 'iterations')}</span>
                     </button>`;
                 }
                 html += `</div></div>`;
@@ -826,7 +849,7 @@
                     const isCollapsed = this.collapsedSections[node.node_id] !== false;
                     html += `<button class="collapse-toggle" onclick="this.dispatchEvent(new CustomEvent('toggle-section', { detail: '${node.node_id}', bubbles: true }))">
                         <i class="collapse-icon ti ti-chevron-right ${isCollapsed ? '' : 'expanded'}"></i>
-                        <span>${children.length} children</span>
+                        <span>${this.countLabel(children.length, 'child step', 'child steps')}</span>
                     </button>`;
                 }
                 html += `</div></div></div>`;
@@ -843,7 +866,7 @@
                     `<i class="node-icon ${statusClass} ${iconClass}"></i>`;
 
                 let html = `<div class="tree-node iteration-node"><div class="node-row"><div class="icon-wrapper">${iconHtml}</div>
-                    <div class="content-wrapper"><span class="text-sm font-medium text-surface-700 dark:text-surface-300">${title}</span>${metrics}</div></div>`;
+                    <div class="content-wrapper"><span class="node-title text-sm font-medium text-surface-700 dark:text-surface-300" title="${this.escapeHtml(title)}">${this.escapeHtml(title)}</span>${metrics}</div></div>`;
 
                 const children = this.getNodeChildren(node.node_id);
                 if (children.length > 0) {
@@ -867,22 +890,22 @@
                 let cacheMetrics = [];
 
                 if (tokens.prompt > 0) {
-                    primaryMetrics.push(`<div class="metric-item metric-prompt"><i class="metric-icon ti ti-arrow-down"></i><span>${this.formatTokenCount(tokens.prompt)}</span></div>`);
+                    primaryMetrics.push(`<div class="metric-item metric-prompt" title="${this.countLabel(tokens.prompt, 'input token', 'input tokens')}"><i class="metric-icon ti ti-arrow-down"></i><span>${this.formatTokenCount(tokens.prompt)}</span></div>`);
                 }
                 if (tokens.completion > 0) {
-                    primaryMetrics.push(`<div class="metric-item metric-completion"><i class="metric-icon ti ti-arrow-up"></i><span>${this.formatTokenCount(tokens.completion)}</span></div>`);
+                    primaryMetrics.push(`<div class="metric-item metric-completion" title="${this.countLabel(tokens.completion, 'output token', 'output tokens')}"><i class="metric-icon ti ti-arrow-up"></i><span>${this.formatTokenCount(tokens.completion)}</span></div>`);
                 }
                 if (tokens.thinking > 0) {
-                    primaryMetrics.push(`<div class="metric-item metric-thinking"><i class="metric-icon ti ti-brain"></i><span>${this.formatTokenCount(tokens.thinking)}</span></div>`);
+                    primaryMetrics.push(`<div class="metric-item metric-thinking" title="${this.countLabel(tokens.thinking, 'thinking token', 'thinking tokens')}"><i class="metric-icon ti ti-brain"></i><span>${this.formatTokenCount(tokens.thinking)}</span></div>`);
                 }
                 if (toolCalls > 0) {
-                    primaryMetrics.push(`<div class="metric-item metric-tools"><i class="metric-icon ti ti-tool"></i><span>${toolCalls}</span></div>`);
+                    primaryMetrics.push(`<div class="metric-item metric-tools" title="${this.countLabel(toolCalls, 'tool call', 'tool calls')}"><i class="metric-icon ti ti-tool"></i><span>${toolCalls}</span></div>`);
                 }
                 if (tokens.cache_read > 0) {
-                    cacheMetrics.push(`<div class="metric-item metric-cache"><i class="metric-icon ti ti-database"></i><span>R: ${this.formatTokenCount(tokens.cache_read)}</span></div>`);
+                    cacheMetrics.push(`<div class="metric-item metric-cache" title="${this.countLabel(tokens.cache_read, 'cached token read', 'cached tokens read')}"><i class="metric-icon ti ti-database"></i><span>R: ${this.formatTokenCount(tokens.cache_read)}</span></div>`);
                 }
                 if (tokens.cache_write > 0) {
-                    cacheMetrics.push(`<div class="metric-item metric-cache"><i class="metric-icon ti ti-database-plus"></i><span>W: ${this.formatTokenCount(tokens.cache_write)}</span></div>`);
+                    cacheMetrics.push(`<div class="metric-item metric-cache" title="${this.countLabel(tokens.cache_write, 'cached token written', 'cached tokens written')}"><i class="metric-icon ti ti-database-plus"></i><span>W: ${this.formatTokenCount(tokens.cache_write)}</span></div>`);
                 }
 
                 if (primaryMetrics.length === 0 && cacheMetrics.length === 0) return '';
@@ -910,17 +933,18 @@
 
                 let sizes = [];
                 if (showOutput) {
-                    sizes.push(`<div class="size-item size-output"><i class="size-icon ti ti-arrow-down"></i><span>${this.formatBytes(Math.floor(outputSize / 4))}</span></div>`);
+                    sizes.push(`<div class="size-item size-output" title="Output: about ${this.formatTokenCount(Math.floor(outputSize / 4))} tokens"><i class="size-icon ti ti-arrow-down"></i><span>${this.formatBytes(Math.floor(outputSize / 4))}</span></div>`);
                 }
                 if (showInput) {
-                    sizes.push(`<div class="size-item size-input"><i class="size-icon ti ti-arrow-up"></i><span>${this.formatBytes(Math.floor(inputSize / 4))}</span></div>`);
+                    sizes.push(`<div class="size-item size-input" title="Input: about ${this.formatTokenCount(Math.floor(inputSize / 4))} tokens"><i class="size-icon ti ti-arrow-up"></i><span>${this.formatBytes(Math.floor(inputSize / 4))}</span></div>`);
                 }
                 return sizes.length > 0 ? `<div class="tool-sizes">${sizes.join('')}</div>` : '';
             },
 
             getStatusMessage(node) {
                 if (!this.isAgentNode(node)) return '';
-                return node.metadata?.status_message ? `<span class="status-message">${node.metadata.status_message}</span>` : '';
+                const message = node.metadata?.status_message;
+                return message ? `<span class="status-message" title="${this.escapeHtml(message)}">${this.escapeHtml(message)}</span>` : '';
             },
 
             isAgentNode(node) {
