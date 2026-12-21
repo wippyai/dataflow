@@ -7,7 +7,6 @@ set -eu
 cd "$(dirname -- "$0")/.."
 
 expected=$(cat <<'LIST'
-src/approval.lua 1
 src/client.lua 1
 src/node/agent/node.lua 2
 src/node/cycle/cycle.lua 2
@@ -16,7 +15,6 @@ src/node/parallel/parallel.lua 1
 src/runner/orchestrator.lua 3
 LIST
 )
-# approval.lua            the check itself
 # client.lua              the orchestrator
 # node/agent/node.lua     exit function (asks), checkpoint summarizer (host setting)
 # node/cycle/cycle.lua    step and continue function (both ask)

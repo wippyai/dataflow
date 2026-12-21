@@ -23,21 +23,9 @@ entries:
     meta:
       comment: The approval guard a run takes from its creator and applies to every call its nodes make.
     source: file://approval.lua
-    modules: [ctx, funcs]
+    modules: [ctx]
     imports:
       approval_guard: wippy.agent:approval_guard
-
-  - name: approval_check
-    kind: function.lua
-    meta:
-      private: true
-      comment: Reads the entry of a function a guarded run is about to call and answers whether it may run there.
-    source: file://approval_check.lua
-    method: check
-    imports:
-      approval_guard: wippy.agent:approval_guard
-    security:
-      policies: [userspace.dataflow.security:approval_check_read]
 
   - name: definition
     kind: ns.definition

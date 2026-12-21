@@ -72,7 +72,7 @@ entries:
     kind: security.policy
     groups: [app.approval_guard:no_check]
     policy:
-      resources: "userspace.dataflow:approval_check"
+      resources: "wippy.agent:approval_check"
       actions: funcs.call
       effect: deny
 

@@ -88,7 +88,7 @@ A tool can ask for approval before it runs (`meta.approval`, see `wippy/agent`).
 
 A run without the key calls its functions unchecked, as a run started by a person, a schedule or an event does.
 
-`userspace.dataflow:approval_check` reads the called function's entry with a right of its own, so the run's actor needs no `registry.get` on it. The host must allow the actors of its runs `funcs.call` on `userspace.dataflow:approval_check`. Without that right a guarded run refuses every function call with "could not be checked".
+`wippy.agent:approval_check` reads the called function's entry with a right of its own, so the run's actor needs no `registry.get` on it. The host must allow the actors of its runs `funcs.call` on `wippy.agent:approval_check`. Without that right a guarded run refuses every function, cycle and parallel step with "could not be checked".
 
 `scripts/direct-calls.sh` lists every place in this module that calls a registry function itself. A new one that calls a function named by an author must ask `approval.refusal` first.
 

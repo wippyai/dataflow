@@ -174,16 +174,6 @@ entries:
         - env.get
       effect: allow
 
-  - name: approval_check_read
-    kind: security.policy
-    meta:
-      comment: Reads the approval mark of any function a guarded run is about to call.
-    groups: []
-    policy:
-      resources: '*'
-      actions: registry.get
-      effect: allow
-
   - name: retention
     kind: registry.entry
     meta:
