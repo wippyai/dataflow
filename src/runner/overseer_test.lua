@@ -52,7 +52,11 @@ local function process_mock(captured)
                 return nil, process_error("NotFound", "name not registered")
             end,
         },
+        -- captured.monitors lists installed monitors; like the runtime, a pid is monitored once.
         monitor = function(pid)
+            for _, monitored in ipairs(captured.monitors) do
+                if monitored == tostring(pid) then return nil, "already monitoring" end
+            end
             table.insert(captured.monitors, tostring(pid))
             return true, nil
         end,
@@ -825,6 +829,42 @@ local function run_tests()
                 success = true, passivated = true, activation_generation = 1,
             } } })))
             test.is_nil(overseer.overseer_state.owner_for_pid(runtime.ownership, pid))
+            test.eq(#observed.failures, 0)
+        end)
+
+        test.it("monitors the owner that already holds the name when spawning", function()
+            activations.taken = activation("taken", 1)
+            workflows.taken = workflow("taken")
+            local spawn_context = overseer.process.with_context
+            overseer.process.with_context = function(context)
+                local spawner = spawn_context(context)
+                function spawner:spawn_monitored()
+                    observed.owners[self.name] = "pid-direct-call"
+                    return "pid-direct-call", nil
+                end
+                return spawner
+            end
+            test.is_true(select(1, overseer.reconcile_activation(
+                overseer.new_runtime(CURRENT_EPOCH), activations.taken)))
+            test.eq(observed.monitors[1], "pid-direct-call")
+        end)
+
+        test.it("releases an owner that parks between the spawn and its monitor", function()
+            activations.parked = activation("parked", 1)
+            workflows.parked = workflow("parked")
+            local spawn_context = overseer.process.with_context
+            overseer.process.with_context = function(context)
+                local spawner = spawn_context(context)
+                function spawner:spawn_monitored()
+                    activations.parked.desired_active = false
+                    return "pid-direct-call", nil
+                end
+                return spawner
+            end
+            overseer.process.monitor = function() return nil, "pid not registered" end
+            local runtime = overseer.new_runtime(CURRENT_EPOCH)
+            test.is_true(select(1, overseer.reconcile_activation(runtime, activations.parked)))
+            test.is_nil(overseer.overseer_state.owner_for_dataflow(runtime.ownership, "parked"))
             test.eq(#observed.failures, 0)
         end)
 
