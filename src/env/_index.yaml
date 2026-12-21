@@ -29,15 +29,6 @@ entries:
     variable: DATAFLOW_CHECKPOINT_FUNCTION_ID
     storage: userspace.dataflow.env:memory
 
-  # userspace.dataflow.env:session_artifact_func_id
-  - name: session_artifact_func_id
-    kind: env.variable
-    meta:
-      comment: Function that creates the chat artifact for a dataflow started from a session (delegation and flow builder runs)
-      icon: tabler:layout-cards
-      private: true
-    storage: userspace.dataflow.env:memory
-
   - name: runtime_epoch
     kind: env.variable
     meta:

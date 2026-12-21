@@ -55,7 +55,6 @@ entries:
       df_compiler: userspace.dataflow.flow:compiler
       retry: userspace.dataflow:retry
       df_consts: userspace.dataflow:consts
-      artifact_function: userspace.dataflow.session:artifact_function
     method: flow
 
   - name: flow_test
