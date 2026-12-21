@@ -1,0 +1,87 @@
+version: "1.0"
+namespace: app.approval_guard
+
+entries:
+  - name: calls
+    kind: store.memory
+    meta:
+      test_only: true
+      comment: Counts the calls of the fixture functions by scenario.
+    max_size: 1024
+
+  - name: marked
+    kind: function.lua
+    meta:
+      type: tool
+      test_only: true
+      title: Send letter
+      llm_alias: recovery_tool
+      approval: required
+      input_schema: {type: object, properties: {}}
+    source: file://fixture.lua
+    method: marked
+    modules: &fixture_modules [ctx, store]
+
+  - name: plain
+    kind: function.lua
+    meta:
+      type: tool
+      test_only: true
+      title: Read letter
+      llm_alias: recovery_tool
+      input_schema: {type: object, properties: {}}
+    source: file://fixture.lua
+    method: plain
+    modules: *fixture_modules
+
+  - name: flaky
+    kind: function.lua
+    meta: {test_only: true, comment: Fails on its first call of a scenario.}
+    source: file://fixture.lua
+    method: flaky
+    modules: *fixture_modules
+
+  - name: run
+    kind: function.lua
+    meta: {test_only: true, comment: Creates and executes one flow under the caller's context and rights.}
+    source: file://runs.lua
+    method: run
+    modules: &runs_modules [ctx]
+    imports: &runs_imports
+      client: userspace.dataflow:client
+      compiler: userspace.dataflow.flow:compiler
+      flow: userspace.dataflow.flow:flow
+
+  - name: start_nested
+    kind: function.lua
+    meta: {test_only: true, comment: A function step that starts a run of its own.}
+    source: file://runs.lua
+    method: nested
+    modules: *runs_modules
+    imports: *runs_imports
+
+  - name: no_registry_read_policy
+    kind: security.policy
+    groups: [app.approval_guard:no_registry_read]
+    policy:
+      resources: "app.approval_guard:*"
+      actions: [registry.get, registry.find]
+      effect: deny
+
+  - name: test
+    kind: function.lua
+    meta:
+      type: test
+      suite: dataflow
+    source: file://test.lua
+    method: run_tests
+    modules: [funcs, json, security, sql, store, uuid]
+    imports:
+      test: wippy.test:test
+      authority: app.await_authority:authority
+      client: userspace.dataflow:client
+      commit: userspace.dataflow.persist:commit
+      consts: userspace.dataflow:consts
+    security:
+      actor: {id: dataflow.test}
+      policies: [app:test_policy]
