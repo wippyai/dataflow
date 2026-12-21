@@ -90,6 +90,7 @@ entries:
       flow: userspace.dataflow.flow:flow
       consts: userspace.dataflow:consts
       authority: app.await_authority:authority
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
     security:
       actor: {id: dataflow.test}
       policies: [app:test_policy]
@@ -105,6 +106,20 @@ entries:
       flow: userspace.dataflow.flow:flow
       consts: userspace.dataflow:consts
       authority: app.await_authority:authority
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
+
+  - name: caller_rights_delegate
+    kind: function.lua
+    source: file://caller_rights_test.lua
+    method: start_delegation
+    modules: [security, funcs, time, json, env, sql, uuid]
+    imports:
+      test: wippy.test:test
+      client: userspace.dataflow:client
+      flow: userspace.dataflow.flow:flow
+      consts: userspace.dataflow:consts
+      authority: app.await_authority:authority
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
 
   - name: lifecycle_behavior_trait
     kind: registry.entry

@@ -15,6 +15,15 @@
 
 </div>
 
+## Session artifact
+
+A run started from a session (a delegation or a flow builder run) shows in the chat as an
+artifact. The `userspace.dataflow:session_artifact` requirement names the library that builds
+it; the default shows the dataflow state view. `build({ dataflow_id, session_id, metadata })`
+returns `{ kind, title, content, meta }`, or nil and a reason when the chat gets no artifact.
+The library is linked into `userspace.dataflow.session:artifact`, so a person who starts a run
+needs no right to read the choice.
+
 ## Agent route pinning
 
 Agent nodes retain a successful fallback route across iterations and recovery.
