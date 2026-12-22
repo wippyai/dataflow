@@ -279,6 +279,14 @@ function M.create_provider_pause()
     return hold_runtime()
 end
 
+-- A tool has run, the step after it is refused twice, and the runtime is killed between the refusals.
+function M.create_provider_pause_twice()
+    prepare_runtime()
+    create_round_text_workflow({ scenario_id = "provider-pause", mode = "single_tool_then_final",
+        refusal = { calls = { 2, 3 } } }, nil, { initial_interval = "8s" })
+    return hold_runtime()
+end
+
 -- The runtime is killed between the effect of a tool and its stored result; the step after it is refused once.
 function M.create_provider_pause_tool()
     prepare_runtime()
