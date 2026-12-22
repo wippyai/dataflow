@@ -55,14 +55,21 @@ local function fields_of(record: any): any
     return fields
 end
 
--- A record's fields are exactly these strings, so no structured value whose
--- content the stream does not carry can hide in it.
+-- A record's fields are exactly these strings (aside from the runtime's pid and
+-- location metadata), so no structured value whose content the stream does not
+-- carry can hide in it.
 local function check_record(record: any, level: integer, expected: any)
     test.eq(record.entry.level, level)
-    test.eq(#record.fields, #expected)
+    local payload_fields = {}
+    for _, field in ipairs(record.fields) do
+        test.eq(field.type, "string", field.key)
+        if field.key ~= "pid" and field.key ~= "location" then
+            payload_fields[#payload_fields + 1] = field
+        end
+    end
+    test.eq(#payload_fields, #expected)
     local fields = fields_of(record)
     for _, pair in ipairs(expected) do test.eq(fields[pair[1]], pair[2], pair[1]) end
-    for _, field in ipairs(record.fields) do test.eq(field.type, "string", field.key) end
 end
 
 local function check_failure_records(log: any, expected: any)
