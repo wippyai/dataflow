@@ -4,6 +4,12 @@ local json = require("json")
 local sql = require("sql")
 local time = require("time")
 local consts = require("consts")
+local funcs = require("funcs")
+local security = require("security")
+local signal_mod = require("signal_node")
+local client_mod = require("client")
+local scheduler = require("scheduler")
+local workflow_state = require("workflow_state")
 
 local function define_tests()
     test.describe("signal node", function()
@@ -19,13 +25,11 @@ local function define_tests()
 
         test.describe("unit", function()
             test.it("creates signal node with config", function()
-                local signal_mod = require("signal_node")
                 test.not_nil(signal_mod, "module loaded")
                 test.not_nil(signal_mod.run, "run method exists")
             end)
 
             test.it("passes timeout to durable signal yield", function()
-                local signal_mod = require("signal_node")
                 local original_node = signal_mod._deps.node
                 local yielded_options: any = nil
 
@@ -76,7 +80,6 @@ local function define_tests()
             end)
 
             test.it("runs signal node without timeout", function()
-                local signal_mod = require("signal_node")
                 local original_node = signal_mod._deps.node
                 local yielded_options: any = nil
                 local completed_results: any = nil
@@ -130,9 +133,6 @@ local function define_tests()
     -- ==========================================
 
     test.describe("client.signal", function()
-        local client_mod = require("client")
-        local security = require("security")
-
         local function make_mock_client(captured: any)
             local mock_commit = {
                 submit = function(dataflow_id, op_id, commands)
@@ -187,7 +187,7 @@ local function define_tests()
                 commit = mock_commit,
                 data_reader = {},
                 process = mock_process,
-                funcs = require("funcs"),
+                funcs = funcs,
                 security = mock_security,
             })
         end
@@ -284,7 +284,6 @@ local function define_tests()
     -- ==========================================
 
     test.describe("scheduler signal yield", function()
-        local scheduler = require("scheduler")
 
         local function make_state(overrides)
             local state = scheduler.create_empty_state()
@@ -616,7 +615,6 @@ local function define_tests()
     -- ==========================================
 
     test.describe("workflow_state signal data delivery", function()
-        local workflow_state = require("workflow_state")
 
         local function make_ws(): any
             return workflow_state.new(uuid.v7())
@@ -881,7 +879,6 @@ local function define_tests()
     -- ==========================================
 
     test.describe("workflow_state track_yield", function()
-        local workflow_state = require("workflow_state")
 
         test.it("stores signal yield in active_yields", function()
             local ws: any = workflow_state.new(uuid.v7())
@@ -993,7 +990,6 @@ local function define_tests()
     -- ==========================================
 
     test.describe("scheduler state completeness", function()
-        local scheduler = require("scheduler")
 
         test.it("empty state produces COMPLETE_WORKFLOW with success", function()
             local state = scheduler.create_empty_state()
