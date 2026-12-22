@@ -137,6 +137,46 @@ local function define_tests()
         end)
 
         for _, case in ipairs({
+            { name = "a wait that ends after the window", in_flight = false },
+            { name = "an attempt interrupted at the end of the window", in_flight = true },
+        }) do
+            it("records the failed step and ends the agent on " .. case.name, function()
+                local now = math.floor(time.now():unix_nano() / time.MILLISECOND)
+                local past = time.unix(0, (now - 3000) * time.MILLISECOND)
+                local c, id, node_id, scenario_id = create({ mode = "text_final" }, {
+                    active_traits = { STUB .. "lifecycle_test_trait" },
+                    retry_policy = { initial_interval = "10ms", maximum_attempts = 0 },
+                    schedule_to_close_timeout = "2s",
+                }, { func_retry = { attempt = 3, step = 1, first_attempt_at = now - 5000, in_flight = case.in_flight,
+                    wait_until = not case.in_flight and past:format(time.RFC3339NANO) or nil,
+                    last_error = { kind = errors.UNAVAILABLE, retryable = true, message = REASON,
+                        details = { code = "no_replica" } } } })
+                helpers.reset_metrics(id)
+                finish(c, id)
+                local failure = decode(only_output(id, "error"))
+                test.eq(failure.code, agent_consts.ERROR.AGENT_EXEC_FAILED)
+                test.eq(failure.attempts, 3)
+                test.contains(failure.message, "(3 attempts in ")
+                local recorded = rows(id, agent_consts.DATA_TYPE.AGENT_ERROR, node_id)
+                test.eq(#recorded, 1, "the failed step is recorded")
+                test.eq(recorded[1].key, "1_error")
+                test.eq(recorded[1].metadata.iteration, 1)
+                test.eq(recorded[1].metadata.error_kind, errors.UNAVAILABLE)
+                test.is_true(recorded[1].metadata.retryable)
+                test.eq(decode(recorded[1].content).message, failure.cause.message)
+                if not case.in_flight then
+                    test.eq(failure.cause.message, REASON)
+                    test.eq(recorded[1].metadata.code, "no_replica")
+                end
+                test.eq(calls(scenario_id), 0, "no attempt starts after the window")
+                local hooks = helpers.get_metrics(id)
+                test.eq(hooks.lifecycle_deactivate, 1, "the agent ends once")
+                test.eq(hooks.lifecycle_activate, 0, "the refused attempt activated the agent")
+                test.is_false(node_of(id, node_id).metadata.func_retry)
+            end)
+        end
+
+        for _, case in ipairs({
             { name = "a wrong key", kind = errors.PERMISSION_DENIED, retryable = false },
             { name = "an unknown model", kind = errors.NOT_FOUND, retryable = false },
             { name = "an unavailable provider that asks for no retry", kind = errors.UNAVAILABLE, retryable = false },
