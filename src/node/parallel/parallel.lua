@@ -1,3 +1,5 @@
+local approval = require("approval")
+
 local parallel = {}
 
 type FuncExecutor = {
@@ -153,8 +155,12 @@ local function count_array_entries(values)
     return count
 end
 
-local function call_func(func_id: string, data: any, context: {[string]: any}?)
+local function call_func(func_id: string, data: any, context: {[string]: any}?, guard: any)
+    local refused = approval.refusal(guard, func_id, data)
+    if refused then return nil, refused end
+
     local executor = parallel._deps.funcs.new() :: FuncExecutor
+    context = approval.stamp(context, guard)
     if context ~= nil then
         executor = executor:with_context(context)
     end
@@ -325,7 +331,7 @@ function parallel.validate_reduction_pipeline_flow(extractor_name, steps)
     return true, nil
 end
 
-function parallel.execute_item_pipeline_step(step, data)
+function parallel.execute_item_pipeline_step(step, data, guard: any?)
     local valid, err = parallel.validate_item_pipeline_step(step)
     if not valid then
         return nil, err
@@ -335,10 +341,10 @@ function parallel.execute_item_pipeline_step(step, data)
     local step_context = step.context :: {[string]: any}?
 
     if step.type == "map" then
-        return call_func(func_id, data, step_context)
+        return call_func(func_id, data, step_context, guard)
     end
 
-    local keep, call_err = call_func(func_id, data, step_context)
+    local keep, call_err = call_func(func_id, data, step_context, guard)
     if call_err then
         return nil, call_err
     end
@@ -346,7 +352,7 @@ function parallel.execute_item_pipeline_step(step, data)
     return keep == true, nil
 end
 
-function parallel.execute_reduction_pipeline_step(step, data)
+function parallel.execute_reduction_pipeline_step(step, data, guard: any?)
     local valid, err = parallel.validate_reduction_pipeline_step(step, "array")
     if not valid then
         return nil, err
@@ -355,7 +361,7 @@ function parallel.execute_reduction_pipeline_step(step, data)
     if step.type == "aggregate" then
         local func_id = step.func_id :: string
         local step_context = step.context :: {[string]: any}?
-        return call_func(func_id, data, step_context)
+        return call_func(func_id, data, step_context, guard)
     end
 
     if type(data) ~= "table" then
@@ -374,7 +380,7 @@ function parallel.execute_reduction_pipeline_step(step, data)
                 })
             end
 
-            local mapped_item, map_err = call_func(func_id, item, ctx)
+            local mapped_item, map_err = call_func(func_id, item, ctx, guard)
             if map_err then
                 return nil, map_err
             end
@@ -396,7 +402,7 @@ function parallel.execute_reduction_pipeline_step(step, data)
                 })
             end
 
-            local keep, filter_err = call_func(func_id, item, ctx)
+            local keep, filter_err = call_func(func_id, item, ctx, guard)
             if filter_err then
                 return nil, filter_err
             end
@@ -419,7 +425,7 @@ function parallel.execute_reduction_pipeline_step(step, data)
             })
         end
 
-        local key, key_err = call_func(key_func_id, item, ctx)
+        local key, key_err = call_func(key_func_id, item, ctx, guard)
         if key_err then
             return nil, key_err
         end
@@ -562,7 +568,7 @@ local function maybe_materialize_passthrough_inputs(n, inputs, passthrough_keys)
     return passthrough_inputs, nil
 end
 
-local function process_reduction_pipeline(config: any, parallel_result, on_error)
+local function process_reduction_pipeline(config: any, parallel_result, on_error, guard)
     local reduction_extract = config.reduction_extract
     local reduction_steps = config.reduction_steps
 
@@ -578,10 +584,10 @@ local function process_reduction_pipeline(config: any, parallel_result, on_error
 
     if reduction_steps and #reduction_steps > 0 then
         for _, step in ipairs(reduction_steps) do
-            local next_value, step_err = parallel.execute_reduction_pipeline_step(step, current)
+            local next_value, step_err = parallel.execute_reduction_pipeline_step(step, current, guard)
             if step_err then
                 if on_error == parallel.ON_ERROR_STRATEGIES.FAIL_FAST then
-                    return nil, "Reduction pipeline failed: " .. step_err
+                    return nil, prefixed_error("Reduction pipeline failed: ", step_err, "unknown")
                 end
                 return parallel_result, nil
             end
@@ -1168,14 +1174,15 @@ local function has_recovery_progress(progress: any)
     return next(progress.completed_iterations) ~= nil
 end
 
-local function process_iteration_output(config: any, failure_strategy, parallel_result, iteration: any, iteration_result)
+local function process_iteration_output(config: any, failure_strategy, parallel_result, iteration: any, iteration_result,
+                                        guard)
     local processed_result = iteration_result
 
     if config.item_steps and #config.item_steps > 0 then
         local filtered_out = false
 
         for _, step in ipairs(config.item_steps) do
-            local step_result, step_err = parallel.execute_item_pipeline_step(step, processed_result)
+            local step_result, step_err = parallel.execute_item_pipeline_step(step, processed_result, guard)
             if step_err then
                 local pipeline_err = prefixed_error("Item pipeline failed: ", step_err, "unknown")
                 if failure_strategy == parallel.FAILURE_STRATEGIES.FAIL_FAST then
@@ -1225,7 +1232,7 @@ local function collect_iteration_completion(n, config: any, failure_strategy, pa
         return completion, nil
     end
 
-    return process_iteration_output(config, failure_strategy, parallel_result, iteration, iteration_result)
+    return process_iteration_output(config, failure_strategy, parallel_result, iteration, iteration_result, n.approval_guard)
 end
 
 local function recover_iteration_completion(n, config: any, failure_strategy, parallel_result, iteration: any,
@@ -1249,7 +1256,7 @@ local function recover_iteration_completion(n, config: any, failure_strategy, pa
         return completion, nil
     end
 
-    return process_iteration_output(config, failure_strategy, parallel_result, iteration, iteration_result)
+    return process_iteration_output(config, failure_strategy, parallel_result, iteration, iteration_result, n.approval_guard)
 end
 
 build_iteration_record = function(items, iteration_index: number, attempt_id)
@@ -2029,7 +2036,7 @@ local function run(args)
 
     local final_output = parallel_result
     if has_reduction_pipeline(config) then
-        local reduced_output, reduction_err = process_reduction_pipeline(config, parallel_result, failure_strategy)
+        local reduced_output, reduction_err = process_reduction_pipeline(config, parallel_result, failure_strategy, n.approval_guard)
         if reduction_err then
             return fail_iteration(n, reduction_err)
         end

@@ -80,6 +80,7 @@ entries:
       - json
       - uuid
     imports:
+      approval: userspace.dataflow:approval
       consts: userspace.dataflow:consts
       iterator: userspace.dataflow.node.parallel:iterator
       node: userspace.dataflow:node

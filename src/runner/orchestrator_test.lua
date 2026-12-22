@@ -340,6 +340,24 @@ local function define_tests()
             test.eq(result.code, "PARK_ARM_FAILED")
             test.contains(result.message, "arm.ref")
         end)
+
+        it("arms a parked yield under the run's approval guard", function()
+            local function arm(guard: any): any
+                local seen: any = {}
+                local executor: any = {}
+                executor.with_actor = function() return executor end
+                executor.with_scope = function() return executor end
+                executor.with_context = function(_self, context) seen.context = context; return executor end
+                executor.call = function(_self, ref) seen.ref = ref end
+                local err = orchestrator.arm_parked_yield({ runtime = { funcs = { new = function() return executor end } },
+                    actor = {}, scope = {}, approval_guard = guard }, { ref = "example:arm" })
+                test.is_nil(err)
+                test.eq(seen.ref, "example:arm")
+                return seen.context
+            end
+            test.is_nil(arm(nil))
+            test.eq(arm({ set_by = "host" }).tool_approval_guard.set_by, "host", "what the arm starts keeps the guard")
+        end)
     end)
 end
 

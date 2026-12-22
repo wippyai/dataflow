@@ -5,6 +5,7 @@ local json = require("json")
 local consts = require("dataflow_consts")
 local activation_repo = require("activation_repo")
 local encoding = require("encoding")
+local approval = require("approval")
 
 -- Use shared constants from consts
 local constants = {
@@ -1050,31 +1051,31 @@ local function update_workflow(tx, dataflow_id, op_id, command)
     if payload.metadata ~= nil then
         local meta_val_for_db
 
-        if merge_metadata and payload.metadata then
-            -- Read existing metadata first for merging
-            local existing_query = sql.builder.select("metadata")
-                :from("dataflows")
-                :where("dataflow_id = ?", wf_id_to_update)
+        -- The stored metadata is merged into, and a replacement keeps its guard.
+        local existing_query = sql.builder.select("metadata")
+            :from("dataflows")
+            :where("dataflow_id = ?", wf_id_to_update)
 
-            local existing_executor = existing_query:run_with(tx)
-            local existing_result, existing_err = existing_executor:query()
+        local existing_executor = existing_query:run_with(tx)
+        local existing_result, existing_err = existing_executor:query()
 
-            if existing_err then
-                return nil, "Failed to read existing metadata for merge: " .. existing_err
-            end
+        if existing_err then
+            return nil, "Failed to read existing metadata for update: " .. existing_err
+        end
 
-            -- Parse existing metadata
-            local existing_metadata = {}
-            if #existing_result > 0 and existing_result[1].metadata then
-                local existing_meta_str = existing_result[1].metadata :: string
-                if existing_meta_str and existing_meta_str ~= "" and existing_meta_str ~= "{}" then
-                    local decoded, decode_err = json.decode(existing_meta_str)
-                    if not decode_err and type(decoded) == "table" then
-                        existing_metadata = decoded
-                    end
+        -- Parse existing metadata
+        local existing_metadata = {}
+        if #existing_result > 0 and existing_result[1].metadata then
+            local existing_meta_str = existing_result[1].metadata :: string
+            if existing_meta_str and existing_meta_str ~= "" and existing_meta_str ~= "{}" then
+                local decoded, decode_err = json.decode(existing_meta_str)
+                if not decode_err and type(decoded) == "table" then
+                    existing_metadata = decoded
                 end
             end
+        end
 
+        if merge_metadata and payload.metadata then
             -- Parse new metadata
             local new_metadata = payload.metadata
             if type(new_metadata) == "string" then
@@ -1102,6 +1103,7 @@ local function update_workflow(tx, dataflow_id, op_id, command)
                     merged_metadata[k] = v
                 end
             end
+            approval.keep(existing_metadata, merged_metadata)
 
             -- Encode merged result
             local encoded, err_json = json.encode(merged_metadata)
@@ -1114,6 +1116,20 @@ local function update_workflow(tx, dataflow_id, op_id, command)
             -- Replacement mode (original behavior)
             if payload.metadata == nil then
                 meta_val_for_db = sql.as.null()
+            elseif existing_metadata[approval.KEY] ~= nil then
+                local replacement = payload.metadata
+                if type(replacement) == "string" then replacement = json.decode(replacement) end
+                if type(replacement) ~= "table" then
+                    return nil, "Invalid metadata for update: must be a table or a JSON object"
+                end
+                local guarded = {}
+                for k, v in pairs(replacement) do guarded[k] = v end
+                approval.keep(existing_metadata, guarded)
+                local encoded, err_json = json.encode(guarded)
+                if err_json then
+                    return nil, "Failed to encode metadata for update: " .. err_json
+                end
+                meta_val_for_db = encoded
             elseif type(payload.metadata) == "table" then
                 local encoded, err_json = json.encode(payload.metadata)
                 if err_json then

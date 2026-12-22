@@ -6,6 +6,7 @@ local commit = require("commit")
 local dataflow_repo = require("dataflow_repo")
 local data_reader = require("data_reader")
 local consts = require("consts")
+local approval = require("approval")
 local retry = require("retry")
 
 local workflow_state = {}
@@ -915,9 +916,11 @@ function methods:_update_state_from_results(results)
 
         elseif command_type == consts.COMMAND_TYPES.UPDATE_WORKFLOW then
             if payload.metadata then
+                local stored = { [approval.KEY] = self.dataflow_metadata[approval.KEY] }
                 for k, v in pairs(payload.metadata) do
                     self.dataflow_metadata[k] = v
                 end
+                approval.keep(stored, self.dataflow_metadata)
             end
 
         elseif command_type == consts.COMMAND_TYPES.CREATE_DATA then

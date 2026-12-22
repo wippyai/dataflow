@@ -46,6 +46,9 @@ profiles:
       "app.await_authority:tokens_storage:payload_column_name": token_value
       "app.await_authority:tokens_storage:expire_column_name": expires_at
       "app:restart_probe.create.service:lifecycle.auto_start": true
+  restart_approval_guard:
+    override:
+      "app:restart_probe.create:method": create_approval_guard
   restart_behavior:
     override:
       "app:restart_probe.create:method": create_behavior

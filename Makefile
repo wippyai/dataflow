@@ -59,6 +59,7 @@ test-static:
 		echo "dataflow execution must inherit the exact caller actor and scope"; \
 		exit 1; \
 	fi
+	@./scripts/direct-calls.sh
 	@missing="$$(find src -name '*_test.lua' -exec grep -L 'test\.run_cases(' {} +)"; \
 	if test -n "$$missing"; then \
 		echo "every source test must execute through test.run_cases"; \

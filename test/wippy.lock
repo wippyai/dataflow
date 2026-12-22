@@ -3,8 +3,8 @@ directories:
     src: .
 modules:
     - name: wippy/agent
-      version: 0.5.23
-      hash: 13f7ca9341afe7606e7f8187fe43b6d94ecf1e694f27b86ee1f2a43107f999ac
+      version: 0.5.24
+      hash: a1a598c2f2016965ceb86efcdbca60542555c6375568c10246084bca2499294f
     - name: wippy/bootloader
       version: 0.3.18
       hash: c7e71b358539b450b49b55e725f60f2dac8218e1c596cf3a473ce71e36b10a9b

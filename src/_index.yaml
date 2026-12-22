@@ -24,6 +24,15 @@ entries:
     source: file://retry.lua
     modules: [time]
 
+  - name: approval
+    kind: library.lua
+    meta:
+      comment: The approval guard a run takes from its creator and applies to every call its nodes make.
+    source: file://approval.lua
+    modules: [ctx]
+    imports:
+      approval_guard: wippy.agent:approval_guard
+
   - name: definition
     kind: ns.definition
     readme: file://README.md
@@ -60,6 +69,7 @@ entries:
       - security
       - funcs
     imports:
+      approval: userspace.dataflow:approval
       commit: userspace.dataflow.persist:commit
       dataflow_consts: userspace.dataflow:consts
       data_reader: userspace.dataflow.persist:data_reader
@@ -509,7 +519,7 @@ entries:
     meta:
       description: "Agent framework for agent node execution"
     component: "wippy/agent"
-    version: ">=v0.5.10"
+    version: ">=v0.5.24"
 
   - name: dep.wippy.llm
     kind: ns.dependency

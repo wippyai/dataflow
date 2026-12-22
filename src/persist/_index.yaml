@@ -284,6 +284,7 @@ entries:
       - uuid
       - json
     imports:
+      approval: userspace.dataflow:approval
       activation_repo: userspace.dataflow.persist:activation_repo
       dataflow_consts: userspace.dataflow:consts
       encoding: userspace.dataflow.persist:encoding

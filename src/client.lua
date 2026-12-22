@@ -1,6 +1,7 @@
 local uuid = require("uuid")
 local time = require("time")
 local consts = require("dataflow_consts")
+local approval = require("approval")
 local failure = require("failure")
 local json = require("json")
 local dataflow_repo = require("dataflow_repo")
@@ -194,6 +195,9 @@ function methods:create_workflow(commands, options)
     if type(options.on_complete) == "string" and options.on_complete ~= "" then
         metadata.on_complete = options.on_complete
     end
+
+    local guard = approval.current()
+    if guard ~= nil then metadata[approval.KEY] = guard end
 
     -- Create workflow command
     local identity_row, identity_err = self:_capture_identity()

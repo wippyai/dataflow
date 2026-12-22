@@ -18,6 +18,7 @@ local delegation_handler = require("delegation_handler")
 local child_output = require("child_output")
 local agent_consts = require("agent_consts")
 local consts = require("consts")
+local approval = require("approval")
 local tools = require("tools")
 local funcs = require("funcs")
 local node_reader = require("node_reader")
@@ -248,7 +249,7 @@ local function context_with_agent_run(base_context: any, n: any, agent_id: any, 
         }
     }
 
-    return next_context
+    return approval.stamp(next_context, n.approval_guard)
 end
 
 local function lifecycle_agent_ref(agent_id: any, model_name: any): ToolWrapperAgentRef
@@ -1735,10 +1736,16 @@ local function process_tool_results(n, tool_results, iteration, exit_tool_name, 
                 local exit_arguments = original_tool_call.arguments
 
                 if arena_config.exit_func_id then
-                    local executor = funcs.new()
-                    local validated_result, validation_err = executor
-                        :with_context(session_context)
-                        :call(arena_config.exit_func_id :: string, exit_arguments)
+                    local exit_func_id = arena_config.exit_func_id :: string
+                    local validated_result, validation_err = nil, nil
+                    local refused = approval.refusal(n.approval_guard, exit_func_id, exit_arguments)
+                    if refused then
+                        validation_err = refused.message
+                    else
+                        validated_result, validation_err = funcs.new()
+                            :with_context(session_context)
+                            :call(exit_func_id, exit_arguments)
+                    end
 
                     if validation_err then
                         n:data(agent_consts.DATA_TYPE.AGENT_OBSERVATION, validation_err, {
@@ -2559,6 +2566,7 @@ local function run(args)
     -- Traits' build_funcs use ctx.get(), so dataflow/node ids, arena context, and
     -- per-input context must live under `.context`; operational knobs stay flat.
     local agent_ctx_config = build_agent_context_config(base_context, session_context, input_context)
+    agent_ctx_config.context = approval.stamp(agent_ctx_config.context, n.approval_guard)
     local agent_ctx = agent_context.new({
         enable_cache = agent_ctx_config.enable_cache,
         context = agent_ctx_config.context,

@@ -1,6 +1,7 @@
 local json = require("json")
 local uuid = require("uuid")
 local expr = require("expr")
+local approval = require("approval")
 
 local cycle = {}
 
@@ -92,7 +93,7 @@ local function decode_json_content(content: any)
     return content
 end
 
-local function build_cycle_context(base_context, dataflow_id, node_id, path, iteration_number)
+local function build_cycle_context(base_context, dataflow_id, node_id, path, iteration_number, guard)
     local execution_context = {}
 
     if base_context then
@@ -106,7 +107,7 @@ local function build_cycle_context(base_context, dataflow_id, node_id, path, ite
     execution_context.path = path or {}
     execution_context.iteration = iteration_number
 
-    return execution_context
+    return approval.stamp(execution_context, guard)
 end
 
 local function persist_state(n, state, iteration_number, last_result)
@@ -280,7 +281,10 @@ local function load_persisted_state(n, initial_state)
     return content, max_iteration + 1, last_result
 end
 
-local function execute_function_iteration(executor, func_id, context, events_channel)
+local function execute_function_iteration(executor, func_id, context, events_channel, guard)
+    local refused = approval.refusal(guard, func_id, context)
+    if refused then return nil, cycle.ERROR.FUNCTION_EXECUTION_FAILED, refused end
+
     local command = executor:async(func_id, context)
     local response_channel = command:response()
 
@@ -637,13 +641,14 @@ local function evaluate_continue_condition(continue_condition, context)
     return should_continue and true or false, nil
 end
 
-local function evaluate_continue_function(continue_executor, continue_func_id, execution_context, continue_context, events_channel)
+local function evaluate_continue_function(continue_executor, continue_func_id, execution_context, continue_context, events_channel, guard)
     local scoped_executor = continue_executor:with_context(execution_context)
     local continue_result, continue_err_code, continue_err_detail = execute_function_iteration(
         scoped_executor,
         continue_func_id,
         continue_context,
-        events_channel
+        events_channel,
+        guard
     )
 
     if continue_err_code then
@@ -838,7 +843,8 @@ local function run(args)
                     n.dataflow_id,
                     n.node_id,
                     n.path,
-                    iteration_number
+                    iteration_number,
+                    n.approval_guard
                 )
 
                 executor = executor:with_context(execution_context)
@@ -851,7 +857,7 @@ local function run(args)
                 }
 
                 iteration_result, iter_err, iter_err_detail = execute_function_iteration(
-                    executor, func_id, function_context, events_channel
+                    executor, func_id, function_context, events_channel, n.approval_guard
                 )
 
                 if iteration_result then
@@ -964,7 +970,8 @@ local function run(args)
                     n.dataflow_id,
                     n.node_id,
                     n.path,
-                    iteration_number
+                    iteration_number,
+                    n.approval_guard
                 )
 
                 local evaluated_continue, continue_err = evaluate_continue_function(
@@ -972,13 +979,16 @@ local function run(args)
                     continue_func_id,
                     continue_context,
                     continuation_context,
-                    events_channel
+                    events_channel,
+                    n.approval_guard
                 )
                 if continue_err then
+                    local message = "Continue function failed: " .. error_message(continue_err, "unknown")
                     return n:fail({
                         code = cycle.ERROR.CONTINUATION_EVALUATION_FAILED,
-                        message = "Continue function failed: " .. continue_err
-                    }, "Continue function failed: " .. continue_err)
+                        message = message,
+                        cause = type(continue_err) == "table" and continue_err or nil
+                    }, message)
                 end
                 should_continue = evaluated_continue
             end

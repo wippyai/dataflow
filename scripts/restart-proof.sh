@@ -12,7 +12,7 @@ runtime_pid=""
 restart_wippy="${WIPPY:-wippy}"
 dialect="${DATAFLOW_RESTART_DIALECT:-sqlite}"
 scenario="${DATAFLOW_RESTART_SCENARIO:-rolling}"
-case "$scenario" in rolling|behavior|parallel_tools|stable_prefix|round_children|round_delegate|round_both|round_rerun|round_double_kill|round_yield|round_settle|round_yield_commands|round_artifact|round_command_delegate|round_yield_delegate|round_staggered_children|round_output_only|provider_pause|provider_pause_tool|provider_pause_twice) ;; *) echo "unsupported restart scenario" >&2; exit 1 ;; esac
+case "$scenario" in rolling|behavior|approval_guard|parallel_tools|stable_prefix|round_children|round_delegate|round_both|round_rerun|round_double_kill|round_yield|round_settle|round_yield_commands|round_artifact|round_command_delegate|round_yield_delegate|round_staggered_children|round_output_only|provider_pause|provider_pause_tool|provider_pause_twice) ;; *) echo "unsupported restart scenario" >&2; exit 1 ;; esac
 pg_host="${DATAFLOW_PG_HOST:-127.0.0.1}"
 pg_port="${DATAFLOW_PG_PORT:-5432}"
 pg_database="${DATAFLOW_PG_DATABASE:-dataflow_restart_test}"
@@ -66,6 +66,7 @@ start_runtime() {
     runtime_log="$2"
     case "$scenario" in
         behavior) set -- --profile restart_behavior ;;
+        approval_guard) set -- --profile restart_approval_guard ;;
         parallel_tools) set -- --profile restart_parallel_tools ;;
         stable_prefix) set -- --profile restart_stable_prefix ;;
         round_double_kill)
@@ -231,6 +232,15 @@ while [ "$attempts" -lt 200 ]; do
               AND NOT EXISTS (SELECT 1 FROM dataflow_data d WHERE d.dataflow_id = a.dataflow_id
                               AND d.type = 'agent.observation' AND $slow_call)
             LIMIT 1;" 2>/dev/null || true)
+    elif [ "$scenario" = "approval_guard" ]; then
+        # The first step is done, the second runs, and the third, which asks for
+        # approval, has not started.
+        phase1=$(query "SELECT a.dataflow_id || '|' || a.owner_epoch
+            FROM dataflow_activations a WHERE a.desired_active
+              AND (SELECT COUNT(*) FROM dataflow_nodes n WHERE n.dataflow_id = a.dataflow_id AND n.status = 'completed') = 1
+              AND (SELECT COUNT(*) FROM dataflow_nodes n WHERE n.dataflow_id = a.dataflow_id AND n.status = 'running') = 1
+              AND (SELECT COUNT(*) FROM dataflow_nodes n WHERE n.dataflow_id = a.dataflow_id AND n.status = 'pending') = 1
+            LIMIT 1;" 2>/dev/null || true)
     elif [ "$scenario" = "stable_prefix" ]; then
         # The switch is committed and the first request of the new agent is in flight,
         # with no action stored for it.
@@ -318,7 +328,12 @@ if [ -z "$phase1" ] && [ "$scenario" = "parallel_tools" ]; then
     echo "timed out waiting for the fast call's observation to commit while the slow call runs" >&2
     exit 1
 fi
-[ -n "$phase1" ] || { echo "timed out waiting for first runtime ownership" >&2; exit 1; }
+[ -n "$phase1" ] || { echo "timed out waiting for first runtime ownership" >&2
+    tail -40 "$phase1_log" >&2
+    query "SELECT 'run', status, metadata FROM dataflows;" >&2 || true
+    query "SELECT 'node', type, status, metadata, created_at, updated_at FROM dataflow_nodes;" >&2 || true
+    exit 1
+}
 
 dataflow_id=${phase1%%|*}
 first_epoch=${phase1#*|}
@@ -380,7 +395,8 @@ done
 [ "$rolling_refilled" = "1" ] || { echo "rolling window did not refill before the slow iteration completed" >&2; exit 1; }
 
 fi
-if [ "$scenario" = "behavior" ] || [ "$scenario" = "parallel_tools" ] || [ "$scenario" = "stable_prefix" ] \
+if [ "$scenario" = "behavior" ] || [ "$scenario" = "approval_guard" ] || [ "$scenario" = "parallel_tools" ] \
+    || [ "$scenario" = "stable_prefix" ] \
     || [ "${scenario#round_}" != "$scenario" ]; then
     # Interrupt only this disposable runtime while its persisted round is pending.
     kill -KILL "$runtime_pid"
@@ -537,6 +553,19 @@ if [ "$scenario" = "stable_prefix" ]; then
         exit 1
     }
     echo "$dialect stable prefix restart proof passed: $dataflow_id $first_epoch -> $second_epoch"
+    exit 0
+fi
+
+if [ "$scenario" = "approval_guard" ]; then
+    if [ "$dialect" = "postgres" ]; then content_text="convert_from(content, 'UTF8')"; else content_text="CAST(content AS TEXT)"; fi
+    refused=$(query "SELECT COUNT(*) FROM dataflow_nodes WHERE dataflow_id = '$dataflow_id'
+        AND status = 'failed' AND CAST(metadata AS TEXT) LIKE '%tool_approval_required%';")
+    ran=$(query "SELECT COUNT(*) FROM dataflow_data WHERE dataflow_id = '$dataflow_id' AND $content_text LIKE '%\"ran\"%';")
+    [ "$refused|$ran" = "1|0" ] || {
+        echo "the approval guard did not survive the restart: refused=$refused ran=$ran" >&2
+        exit 1
+    }
+    echo "$dialect approval guard restart proof passed: $dataflow_id $first_epoch -> $second_epoch"
     exit 0
 fi
 
