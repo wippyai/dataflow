@@ -10,7 +10,7 @@
 
 ### Features
 
-* **agent:** wait durably while the model provider refuses a step ([175ff83](https://github.com/wippyai/dataflow/commit/175ff835fbef83de6c7a52d5cf4356d02421a50f))
+* **agent:** wait durably while the model provider refuses a step ([175ff83](https://github.com/wippyai/dataflow/commit/175ff835fbef83de6c7a52d5cf4356d02421a50f)). Each retry of an agent step runs its 'before step' hooks again, so a hook that writes must tolerate a repeat
 
 
 ### Bug Fixes
