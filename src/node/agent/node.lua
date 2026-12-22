@@ -2455,6 +2455,8 @@ local function run(args)
 
     -- The record of the step being retried; its wait ends before the node does anything else.
     local retry_record: any = nil
+    -- The failure that ends the retries of a stored record; the loaded agent records it.
+    local exhausted: any = nil
     local saved_retry = retry_config.retry_policy and (n:metadata() or {}).func_retry or nil
     if saved_retry ~= nil and saved_retry ~= false then
         retry_record = retry.restore(saved_retry)
@@ -2466,14 +2468,14 @@ local function run(args)
             message = "Agent step interrupted before its outcome is committed" } or nil
         local status, value = retry.advance(n, retry_config, retry_record, interrupted, now_ms)
         if status == retry.PARKED then return nil end
-        if status == retry.EXHAUSTED then
-            local message = retry_failure_message(value, retry_record)
-            return fail_node(retry_failure(value, retry_record, message), message)
-        end
         if status == retry.WAIT_FAILED then
             return fail_node({ code = "RETRY_WAIT_FAILED", message = tostring(value) }, "Retry wait failed")
         end
-        retry_record = value
+        if status == retry.EXHAUSTED then
+            exhausted = value
+        else
+            retry_record = value
+        end
     end
 
     local inputs, inputs_err = safe_inputs(n)
@@ -2753,6 +2755,30 @@ local function run(args)
         return fail_node(payload, message)
     end
 
+    local function record_step_failure(cause: any, message: string, observed: table)
+        local native_details = type(cause.details) == "table" and cause.details or {}
+        local code = observed.code or native_details.code
+        local _, record_err = n:persist_data(agent_consts.DATA_TYPE.AGENT_ERROR, {message = message}, {
+            key = iteration .. "_error", content_type = consts.CONTENT_TYPE.JSON, node_id = n.node_id,
+            metadata = {iteration = iteration, agent_id = agent_id, model = model_name,
+                tokens = observed.tokens,
+                finish_reason = observed.finish_reason,
+                latency_ms = observed.latency_ms, error_code = agent_consts.ERROR.AGENT_EXEC_FAILED,
+                error_kind = cause.kind, retryable = cause.retryable,
+                code = (type(code) == "string" or type(code) == "number") and code or nil}
+        })
+        if record_err then
+            logger:error("Failed to persist agent step failure", {error = tostring(record_err)})
+        end
+    end
+
+    local function end_retries(cause: any, record: any, memory_recall_error: any)
+        local message = retry_failure_message(cause, record)
+        local failure = retry_failure(cause, record, message)
+        failure.memory_recall_error = memory_recall_error
+        return fail_with_lifecycle(failure, message, REASON.HOST_FAILED, iteration)
+    end
+
     -- Dispatches after_persist for the committed action row. Returns a failure
     -- payload and message when the row cannot be resolved or a strict binding fails.
     local function apply_after_persist(action_key: string, agent_result: any, active_iteration: number): (table?, string?)
@@ -2883,6 +2909,15 @@ local function run(args)
     if not recovered_agent_ok then
         return fail_with_lifecycle({ code = agent_consts.ERROR.AGENT_LOAD_FAILED, message = recovered_agent_err },
             recovered_agent_err, REASON.HOST_FAILED, iteration)
+    end
+    if exhausted then
+        -- The recorded attempt activated this agent, and no attempt follows it.
+        iteration = iteration + 1
+        lifecycle_state.active_agent_id = agent_id
+        lifecycle_state.active_model = model_name
+        lifecycle_state.active_agent = agent_instance
+        record_step_failure(exhausted, error_message(exhausted, "Agent step failed"), {})
+        return end_retries(exhausted, retry_record, nil)
     end
     local recovered_checkpoint_ok, recovered_checkpoint_err = flush_requested_checkpoint(recovered_complete == true)
     if not recovered_checkpoint_ok then
@@ -3057,7 +3092,6 @@ local function run(args)
                 if status == retry.WAIT_FAILED then wait_err = value end
             end
             local details = type(step_details) == "table" and step_details or {}
-            local native_details = type(cause.details) == "table" and cause.details or {}
             local outcome = type(agent_result) == "table" and agent_result or details
             local tokens = nil
             if type(outcome.tokens) == "table" then
@@ -3069,28 +3103,18 @@ local function run(args)
                     end
                 end
             end
-            local code = details.code or native_details.code
-            local _, record_err = n:persist_data(agent_consts.DATA_TYPE.AGENT_ERROR, {message = tostring(step_err)}, {
-                key = iteration .. "_error", content_type = consts.CONTENT_TYPE.JSON, node_id = n.node_id,
-                metadata = {iteration = iteration, agent_id = agent_id, model = model_name,
-                    tokens = tokens,
-                    finish_reason = type(outcome.finish_reason) == "string" and outcome.finish_reason or nil,
-                    latency_ms = step_latency_ms, error_code = agent_consts.ERROR.AGENT_EXEC_FAILED,
-                    error_kind = cause.kind, retryable = cause.retryable,
-                    code = (type(code) == "string" or type(code) == "number") and code or nil}
+            record_step_failure(cause, tostring(step_err), {
+                tokens = tokens,
+                finish_reason = type(outcome.finish_reason) == "string" and outcome.finish_reason or nil,
+                latency_ms = step_latency_ms,
+                code = details.code,
             })
-            if record_err then
-                logger:error("Failed to persist agent step failure", {error = tostring(record_err)})
-            end
             if wait_err then
                 return fail_with_lifecycle({ code = "RETRY_WAIT_FAILED", message = tostring(wait_err), cause = cause },
                     "Retry wait failed", REASON.HOST_FAILED, iteration)
             end
             if retry_config.retry_policy then
-                local message = retry_failure_message(cause, attempt)
-                local failure = retry_failure(cause, attempt, message)
-                failure.memory_recall_error = memory_recall_error
-                return fail_with_lifecycle(failure, message, REASON.HOST_FAILED, iteration)
+                return end_retries(cause, attempt, memory_recall_error)
             end
             return fail_with_lifecycle({
                 code = agent_consts.ERROR.AGENT_EXEC_FAILED,
