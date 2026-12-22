@@ -1,6 +1,7 @@
 local test = require("test")
 local uuid = require("uuid")
 local time = require("time")
+local funcs = require("funcs")
 
 local client = require("client")
 local consts = require("consts")
@@ -1857,6 +1858,9 @@ local function define_tests()
             end)
 
             it("BC_REGRESSION_C1_client_execute_returns_result_with_failure_marker", function()
+                local _, setup_err = funcs.call("app.await_authority:setup")
+                test.is_nil(setup_err)
+
                 local real_client, client_err = client.new()
                 test.is_nil(client_err)
                 test.not_nil(real_client)
