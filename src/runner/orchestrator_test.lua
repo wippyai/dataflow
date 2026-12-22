@@ -340,6 +340,24 @@ local function define_tests()
             test.eq(result.code, "PARK_ARM_FAILED")
             test.contains(result.message, "arm.ref")
         end)
+
+        it("keeps the kind of a refused arm beside its text", function()
+            local function refused_with(err: any): any
+                local executor: any = {}
+                function executor:with_actor(): any return self end
+                function executor:with_scope(): any return self end
+                function executor:call(): (any?, any?) return nil, err end
+                local runtime: any = { funcs = { new = function(): any return executor end } }
+                return orchestrator.arm_parked_yield({ runtime = runtime, actor = {}, scope = {} }, { ref = "inbox:arm" })
+            end
+            local denied = refused_with(errors.new({ kind = errors.PERMISSION_DENIED, message = "not allowed: inbox:arm" }))
+            test.eq(denied.code, "PARK_ARM_FAILED")
+            test.eq(denied.kind, errors.PERMISSION_DENIED)
+            test.contains(denied.message, "not allowed: inbox:arm")
+            local plain = refused_with("inbox unavailable")
+            test.eq(plain.message, "inbox unavailable")
+            test.is_nil(plain.kind)
+        end)
     end)
 end
 

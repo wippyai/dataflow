@@ -789,7 +789,8 @@ local function arm_parked_yield(state: ParkArmState, arm: any, idempotency_key: 
         return { code = "PARK_ARM_FAILED", message = tostring(result_or_error) }
     end
     if call_err then
-        return { code = "PARK_ARM_FAILED", message = tostring(call_err) }
+        local kind = type(call_err) == "userdata" and call_err:kind() or nil
+        return { code = "PARK_ARM_FAILED", message = tostring(call_err), kind = kind }
     end
     return nil
 end
