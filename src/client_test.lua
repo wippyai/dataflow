@@ -1,6 +1,7 @@
 local test = require("test")
 local uuid = require("uuid")
 local time = require("time")
+local funcs = require("funcs")
 
 local client = require("client")
 local consts = require("consts")
@@ -797,6 +798,25 @@ local function define_tests()
                 test.eq(returned_error.cause.details.model, cause.details.model)
             end)
 
+            it("keeps the text and the kind of a refused orchestrator call", function()
+                mock_deps.funcs.new = function()
+                    local executor = {}
+                    function executor:with_actor() return self end
+                    function executor:with_scope() return self end
+                    function executor:call()
+                        return nil, errors.new({ kind = errors.PERMISSION_DENIED, message = "call denied", retryable = false })
+                    end
+                    return executor
+                end
+
+                local result, err = test_client:execute("existing-workflow-123")
+
+                test.is_nil(result)
+                test.eq(tostring(err), "Failed to execute workflow: call denied")
+                test.is_true(errors.is(err, errors.PERMISSION_DENIED))
+                test.is_false(err:retryable())
+            end)
+
             it("should handle orchestrator returning workflow failure", function()
                 mock_deps.funcs.new = function()
                     local executor = {}
@@ -861,6 +881,88 @@ local function define_tests()
                 local artifacts, err = client.new(mock_deps):artifacts("test-workflow-id")
                 test.is_nil(artifacts)
                 test.contains(tostring(err), "reader down")
+            end)
+        end)
+
+        describe("Activate, Wait and Release Methods", function()
+            local test_client: any
+
+            before_each(function()
+                test_client, _ = client.new(mock_deps)
+            end)
+
+            it("persists the activation and leaves its start to the caller", function()
+                local activation, err = test_client:activate("workflow-1", {
+                    init_func_id = "app:visualizer", on_complete = "app:completed",
+                })
+
+                test.is_nil(err)
+                test.eq(activation.dataflow_id, "workflow-1")
+                test.eq(activation.generation, 1)
+                test.is_false(activation.terminal)
+                test.eq(#captured_calls.dataflow_repo_get, 1)
+                local request = captured_calls.activation_request[1]
+                test.eq(request.launch_args.init_func_id, "app:visualizer")
+                test.eq(request.launch_args.on_complete, "app:completed")
+                test.eq(request.options.notify, false)
+                test.eq(#captured_calls.activation_notify, 0)
+                test.eq(#captured_calls.funcs_call, 0)
+            end)
+
+            it("runs exactly the activation it receives", function()
+                local activation = test_client:activate("workflow-1", {
+                    init_func_id = "app:visualizer", on_complete = "app:completed",
+                })
+                local result, err = test_client:wait(activation)
+
+                test.is_nil(err)
+                test.is_true(result.success)
+                test.eq(result.data.result.message, "test output")
+                test.eq(#captured_calls.activation_request, 1)
+                test.eq(#captured_calls.funcs_call, 1)
+                local args = captured_calls.funcs_call[1].args
+                test.eq(args.dataflow_id, "workflow-1")
+                test.eq(args.activation_generation, 1)
+                test.eq(args.init_func_id, "app:visualizer")
+                test.eq(args.on_complete, "app:completed")
+            end)
+
+            it("reports a terminal workflow and refuses to run it", function()
+                mock_deps.commit.request_activation = function()
+                    return { changed = false, terminal = true, status = consts.STATUS.CANCELLED }, nil
+                end
+                local activation, err = test_client:activate("workflow-1")
+                test.is_nil(err)
+                test.is_true(activation.terminal)
+                test.eq(activation.status, consts.STATUS.CANCELLED)
+
+                local result, wait_err = test_client:wait(activation)
+                test.is_nil(result)
+                test.eq(wait_err, "Failed to activate workflow in terminal state: cancelled")
+                test.is_true(test_client:release(activation))
+                test.eq(#captured_calls.funcs_call, 0)
+                test.eq(#captured_calls.activation_notify, 0)
+            end)
+
+            it("hands an activation to the overseer", function()
+                local activation = test_client:activate("workflow-1")
+                local released, err = test_client:release(activation)
+
+                test.is_nil(err)
+                test.is_true(released)
+                test.eq(#captured_calls.activation_notify, 1)
+                test.eq(captured_calls.activation_notify[1].dataflow_id, "workflow-1")
+                test.eq(captured_calls.activation_notify[1].generation, 1)
+                test.eq(#captured_calls.funcs_call, 0)
+            end)
+
+            it("requires an activation", function()
+                local result, err = test_client:wait(nil)
+                test.is_nil(result)
+                test.eq(err, "Workflow activation is required")
+                local released, release_err = test_client:release(nil)
+                test.is_nil(released)
+                test.eq(release_err, "Workflow activation is required")
             end)
         end)
 
@@ -1028,6 +1130,28 @@ local function define_tests()
                 test.contains(err, "database unavailable")
                 test.eq(#captured_calls.process_spawn, 0)
             end)
+
+            for _, case in ipairs({
+                { name = "activation", text = "Failed to activate workflow: Service unavailable", arrange = function(cause)
+                    mock_deps.commit.request_activation = function() return nil, cause end
+                end },
+                { name = "ownership read", arrange = function(cause)
+                    mock_deps.dataflow_repo.get_by_user = function() return nil, cause end
+                end, text = "Failed to authorize workflow activation: failed to load owned workflow: Service unavailable" },
+            }) do
+                it("keeps the text and the kind of a failed " .. case.name, function()
+                    case.arrange(errors.new({ kind = errors.UNAVAILABLE, message = "Service unavailable",
+                        retryable = true, details = { code = "X" } }))
+
+                    local dataflow_id, err = test_client:start("existing-workflow-456")
+
+                    test.is_nil(dataflow_id)
+                    test.eq(tostring(err), case.text)
+                    test.is_true(errors.is(err, errors.UNAVAILABLE))
+                    test.is_true(err:retryable())
+                    test.eq(err:details().code, "X")
+                end)
+            end
 
             it("should refuse a terminal activation", function()
                 mock_deps.commit.request_activation = function()
@@ -1734,6 +1858,9 @@ local function define_tests()
             end)
 
             it("BC_REGRESSION_C1_client_execute_returns_result_with_failure_marker", function()
+                local _, setup_err = funcs.call("app.await_authority:setup")
+                test.is_nil(setup_err)
+
                 local real_client, client_err = client.new()
                 test.is_nil(client_err)
                 test.not_nil(real_client)

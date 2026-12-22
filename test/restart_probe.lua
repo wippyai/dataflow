@@ -140,7 +140,7 @@ end
 
 -- The round's memory add waits behind slow work when the runtime is killed: a child
 -- DAG, or a delegate of a sibling call.
-local function create_round_text_workflow(scenario, active_traits)
+local function create_round_text_workflow(scenario, active_traits, retry_policy)
     local db = assert(sql.get("app:db"))
     local bytes = db:type() == "postgres" and "BYTEA" or "BLOB"
     local _, table_err = db:execute("CREATE TABLE IF NOT EXISTS restart_recovery_store ("
@@ -155,7 +155,7 @@ local function create_round_text_workflow(scenario, active_traits)
             node_id = node_id, node_type = "userspace.dataflow.node.agent:node", status = consts.STATUS.PENDING,
             config = {
                 agent = STUB .. "recovery_test_agent", show_tool_calls = false,
-                active_traits = active_traits,
+                active_traits = active_traits, retry_policy = retry_policy,
                 data_targets = {{ data_type = consts.DATA_TYPE.WORKFLOW_OUTPUT, key = "result", content_type = consts.CONTENT_TYPE.TEXT }},
                 arena = { prompt = "Complete the restart scenario.", max_iterations = 3, tool_calling = "auto",
                     tools = { STUB .. "recovery_tool", STUB .. "recovery_control_tool" } },
@@ -268,6 +268,30 @@ end
 function M.create_stable_prefix()
     prepare_runtime()
     create_stable_prefix_workflow()
+    return hold_runtime()
+end
+
+-- A tool result is committed and the next step waits for the provider when the runtime is killed.
+function M.create_provider_pause()
+    prepare_runtime()
+    create_round_text_workflow({ scenario_id = "provider-pause", mode = "single_tool_then_final",
+        refusal = { calls = { 2 } } }, nil, { initial_interval = "15s" })
+    return hold_runtime()
+end
+
+-- A tool has run, the step after it is refused twice, and the runtime is killed between the refusals.
+function M.create_provider_pause_twice()
+    prepare_runtime()
+    create_round_text_workflow({ scenario_id = "provider-pause", mode = "single_tool_then_final",
+        refusal = { calls = { 2, 3 } } }, nil, { initial_interval = "8s" })
+    return hold_runtime()
+end
+
+-- The runtime is killed between the effect of a tool and its stored result; the step after it is refused once.
+function M.create_provider_pause_tool()
+    prepare_runtime()
+    create_round_text_workflow({ scenario_id = "provider-pause", mode = "single_tool_then_final",
+        tool_delay_ms = 9000, refusal = { calls = { 2 } } }, nil, { initial_interval = "1s" })
     return hold_runtime()
 end
 

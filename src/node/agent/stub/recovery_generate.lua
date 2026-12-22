@@ -133,6 +133,18 @@ local function handler(contract_args)
     if scenario.capture_requests then
         helpers.record_request(scenario.scenario_id, llm_calls, messages)
     end
+    -- scenario.refusal answers the listed calls, or every call, with a typed provider error.
+    local refusal = scenario.refusal
+    if type(refusal) == "table" then
+        local refused = refusal.always == true
+        for _, call in ipairs(refusal.calls or {}) do
+            if call == llm_calls then refused = true end
+        end
+        if refused then
+            return nil, errors.new({ kind = refusal.kind or errors.UNAVAILABLE, retryable = refusal.retryable ~= false,
+                message = refusal.message or "The model has no ready replica", details = { status_code = refusal.status_code or 503 } })
+        end
+    end
     for _, message in ipairs(messages or {}) do
         local text = message.content and message.content[1] and message.content[1].text
         if type(text) == "string" and (
@@ -388,7 +400,7 @@ local function handler(contract_args)
         elseif scenario.switch_at == llm_calls then
             control_args = { switch_agent = scenario.switch_agent }
         elseif scenario.delegate_at == llm_calls then
-            control_args = { delegate_to = scenario.delegate_to }
+            control_args = { delegate_to = scenario.delegate_to, delegate_input = scenario.delegate_input }
         elseif scenario.memory_at == llm_calls then
             control_args = { memory_add = "added at " .. tostring(llm_calls) }
         elseif scenario.commands_memory_at == llm_calls then

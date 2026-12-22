@@ -18,11 +18,11 @@ WIPPY ?= wippy
 TESTS ?=
 PUBLISH_DRY_RUN_TOKEN ?= wpy_ci_dry_run_0123456789abcdef0123456789abcdef
 
-.PHONY: test test-sqlite test-postgres test-restart-sqlite test-restart-postgres test-static lint install verify-lock verify-package clean
+.PHONY: test test-sqlite test-postgres test-restart-sqlite test-restart-postgres test-names test-static lint install verify-lock verify-package clean
 
 test: test-sqlite
 
-test-sqlite: clean test-static
+test-sqlite: clean test-static test-names
 	cd $(TEST_DIR) && $(WIPPY) test $(TESTS) --profile sqlite
 
 test-postgres: test-static
@@ -46,7 +46,11 @@ test-restart-postgres: test-static
 	DATAFLOW_PG_PASSWORD=$(DATAFLOW_PG_PASSWORD) \
 	./scripts/restart-proof.sh
 
+test-names:
+	node --test scripts/other_names_test.mjs
+
 test-static:
+	node --test scripts/state_view_test.mjs
 	@command -v rg >/dev/null 2>&1 || { echo "test-static requires ripgrep (rg)"; exit 1; }
 	@if rg -n "keeper\\.views\\.dataflow|dataflow-link|Open full view" src/session/views/state.jet; then \
 		echo "dataflow state view must not link to keeper-owned UI"; \

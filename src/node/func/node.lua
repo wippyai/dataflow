@@ -19,11 +19,7 @@ func._deps = {
 }
 
 local function fail_node(n, details, message)
-    local reservation = (n:metadata() or {}).func_retry
-    if type(reservation) == "table" and (reservation.in_flight or reservation.wait_until) then
-        n:update_metadata({func_retry = false})
-    end
-    return n:fail(details, message)
+    return func._deps.retry.fail(n, details, message)
 end
 
 local function error_message(error_value: any, fallback: string)
@@ -297,33 +293,12 @@ local function final_call_failure(n, cause, record)
         "Function execution failed: " .. cause.message)
 end
 
-local function restore_retry_record(saved: any)
-    if type(saved) ~= "table" then return nil end
-
-    local attempt = type(saved.attempt) == "number" and math.tointeger(saved.attempt) or nil
-    local first_attempt_at = saved.first_attempt_at
-    if not attempt or attempt < 1 or attempt == math.maxinteger or
-       type(first_attempt_at) ~= "number" or not (first_attempt_at > -math.huge and first_attempt_at < math.huge) then
-        return nil
-    end
-
-    local in_flight, wait_until, last_error = saved.in_flight, saved.wait_until, saved.last_error
-    if (in_flight ~= nil and type(in_flight) ~= "boolean") or
-       (wait_until ~= nil and type(wait_until) ~= "string") or
-       (last_error ~= nil and (type(last_error) ~= "table" or type(last_error.message) ~= "string")) then
-        return nil
-    end
-
-    return {attempt = attempt, first_attempt_at = first_attempt_at, in_flight = in_flight,
-        wait_until = wait_until, last_error = last_error}
-end
-
 local function execute_call(n, config, normalized, input_data)
     local policy = normalized.retry_policy
     local saved = policy and (n:metadata() or {}).func_retry or nil
     local record
     if saved ~= nil then
-        record = restore_retry_record(saved)
+        record = func._deps.retry.restore(saved)
         if not record then
             return nil, n:fail({code = "INVALID_RETRY_STATE", message = "Stored function retry state is invalid"},
                 "Invalid function retry state", {func_retry = false})
@@ -335,33 +310,18 @@ local function execute_call(n, config, normalized, input_data)
     end
 
     while true do
-        if outcome then
-            local decision = func._deps.retry.decide(normalized, outcome, record.attempt, record.first_attempt_at, now_ms())
-            if not decision.retry then return nil, final_call_failure(n, outcome, record) end
-            record = {attempt = record.attempt, first_attempt_at = record.first_attempt_at,
-                in_flight = false, last_error = outcome,
-                wait_until = func._deps.time.unix(0, decision.next_at * func._deps.time.MILLISECOND):format(func._deps.time.RFC3339NANO)}
-            n:update_metadata({func_retry = record})
-            outcome = nil
-        end
-        if record and record.wait_until then
-            local yield_id = n.node_id .. ":retry:" .. tostring(record.attempt)
-            local resumed, wait_err = n:yield({wait_for_timer = true, timeout_deadline = record.wait_until,
-                yield_id = yield_id})
-            if wait_err then
-                return nil, fail_node(n, {code = "RETRY_WAIT_FAILED", message = tostring(wait_err)}, "Retry wait failed")
+        if record then
+            local status, value = func._deps.retry.advance(n, normalized, record, outcome, now_ms)
+            if status == func._deps.retry.PARKED then return nil, nil end
+            if status == func._deps.retry.EXHAUSTED then return nil, final_call_failure(n, value, record) end
+            if status == func._deps.retry.WAIT_FAILED then
+                return nil, fail_node(n, {code = "RETRY_WAIT_FAILED", message = tostring(value)}, "Retry wait failed")
             end
-            if not resumed then return nil, nil end
+            record = value
         end
 
         local started_at = now_ms()
         local first_attempt_at = record and record.first_attempt_at or started_at
-        local remaining = normalized.schedule_to_close_timeout and
-            (first_attempt_at + normalized.schedule_to_close_timeout - started_at)
-        if remaining and remaining < 0 then
-            local cause = record and record.last_error or {kind = errors.TIMEOUT, message = "Function schedule-to-close timeout elapsed"}
-            return nil, final_call_failure(n, cause, record)
-        end
         local attempt = record and record.attempt + 1 or 1
         if policy then
             record = {attempt = attempt, first_attempt_at = first_attempt_at, in_flight = true}
@@ -371,6 +331,7 @@ local function execute_call(n, config, normalized, input_data)
                 return nil, fail_node(n, {code = "RETRY_RESERVATION_FAILED", message = tostring(submit_err)}, "Attempt reservation failed")
             end
         end
+        local remaining = nil
         if normalized.schedule_to_close_timeout then
             remaining = first_attempt_at + normalized.schedule_to_close_timeout - now_ms()
             if remaining < 0 then

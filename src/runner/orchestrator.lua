@@ -1318,9 +1318,12 @@ local function run(args, runtime_override: any?)
             }
         end
         runtime.process.registry.unregister("dataflow." .. dataflow_id)
+        local metadata = workflow_state:get_dataflow_metadata() or {}
         return {
-            success = true,
+            success = loaded_status == consts.STATUS.COMPLETED_SUCCESS,
             dataflow_id = dataflow_id,
+            error = metadata.error,
+            error_details = metadata.error_details,
             message = "Dataflow already in terminal state: " .. loaded_status
         }
     end

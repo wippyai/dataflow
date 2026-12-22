@@ -1,4 +1,4 @@
-version: "0.7.48" # x-release-please-version
+version: "0.7.49" # x-release-please-version
 namespace: userspace.dataflow
 
 entries:
@@ -10,6 +10,12 @@ entries:
       test: wippy.test:test
       retry: userspace.dataflow:retry
     method: run_tests
+
+  - name: failure
+    kind: library.lua
+    meta:
+      comment: Adds context to the text of a structured error and keeps its kind.
+    source: file://failure.lua
 
   - name: retry
     kind: library.lua
@@ -69,6 +75,7 @@ entries:
       data_reader: userspace.dataflow.persist:data_reader
       dataflow_repo: userspace.dataflow.persist:dataflow_repo
       execution_frame: userspace.dataflow:execution_frame
+      failure: userspace.dataflow:failure
 
   # userspace.dataflow:child_output_test
   - name: child_output_test
@@ -82,6 +89,25 @@ entries:
     imports:
       child_output: userspace.dataflow:child_output
       consts: userspace.dataflow:consts
+      test: wippy.test:test
+    method: run_tests
+
+  # userspace.dataflow:activation_test
+  - name: activation_test
+    kind: function.lua
+    meta:
+      name: Activation Tests
+      type: test
+      comment: Runs workflows whose activation is waited for, released, superseded or abandoned.
+      group: Workflow
+    source: file://activation_test.lua
+    modules:
+      - uuid
+      - time
+    imports:
+      client: userspace.dataflow:client
+      consts: userspace.dataflow:consts
+      data_reader: userspace.dataflow.persist:data_reader
       test: wippy.test:test
     method: run_tests
 
@@ -303,6 +329,38 @@ entries:
       refresh_perms: false
 
   # Requirements
+  - name: api_router
+    kind: ns.requirement
+    meta:
+      value_kind: http.router
+      description: "HTTP router the dataflow endpoints answer on"
+    default: app:api
+    targets:
+      - entry: userspace.dataflow.api:cancel_dataflow
+        path: .meta.router
+      - entry: userspace.dataflow.api:cancel_dataflow.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:get_dataflow
+        path: .meta.router
+      - entry: userspace.dataflow.api:get_dataflow.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:get_dataflow_nodes
+        path: .meta.router
+      - entry: userspace.dataflow.api:get_dataflow_nodes.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:list_dataflows
+        path: .meta.router
+      - entry: userspace.dataflow.api:list_dataflows.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:signal_dataflow
+        path: .meta.router
+      - entry: userspace.dataflow.api:signal_dataflow.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:terminate_dataflow
+        path: .meta.router
+      - entry: userspace.dataflow.api:terminate_dataflow.endpoint
+        path: .meta.router
+
   - name: target_db
     kind: ns.requirement
     meta:
@@ -311,6 +369,8 @@ entries:
     targets:
       - entry: userspace.dataflow:target_db
         path: .default
+      - entry: userspace.dataflow.migrations:00_encoding_contract
+        path: ".meta.target_db"
       - entry: userspace.dataflow.migrations:01_create_dataflows_table
         path: ".meta.target_db"
       - entry: userspace.dataflow.migrations:02_create_nodes_table
@@ -334,6 +394,8 @@ entries:
       - entry: userspace.dataflow.migrations:11_diagnostic_commit_age
         path: ".meta.target_db"
       - entry: userspace.dataflow.migrations:12_finished_workflow_handler
+        path: ".meta.target_db"
+      - entry: userspace.dataflow.migrations:13_finished_unowned_age
         path: ".meta.target_db"
       - entry: userspace.dataflow.runner:overseer.service
         path: ".lifecycle.depends_on +="
