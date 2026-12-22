@@ -5,6 +5,25 @@
 * Preserve an agent node's successful fallback route across iterations and recovery, clearing it when the configured agent or model changes. Requires Agent 0.5.5 or later.
 * Wake an existing orchestrator when it claims a signal generation. A clean exit that released an older generation no longer fails newly activated work; actual owner crashes still fail without restarting the workflow.
 
+## [0.7.50](https://github.com/wippyai/dataflow/compare/v0.7.49...v0.7.50) (2026-12-22)
+
+
+### Features
+
+* **agent:** wait durably while the model provider refuses a step ([175ff83](https://github.com/wippyai/dataflow/commit/175ff835fbef83de6c7a52d5cf4356d02421a50f))
+
+
+### Bug Fixes
+
+* **agent:** record the failed step when a wait outlasts the retry window ([126d8b8](https://github.com/wippyai/dataflow/commit/126d8b86b50bf15c58fc8b8b8943c42fe3e333ad))
+* **agent:** record the failed step when a wait outlasts the retry window ([e634683](https://github.com/wippyai/dataflow/commit/e6346830e8a51759baf7dfb5e070d86942935827))
+* **api:** dataflow endpoints no longer return actor_context ([558e4f2](https://github.com/wippyai/dataflow/commit/558e4f2c149e6e3e399d1faf058932229bedcb68))
+* **api:** dataflow endpoints no longer return actor_context ([f3332e8](https://github.com/wippyai/dataflow/commit/f3332e89367ea0d10c41e8519552aeb65c7476a2))
+* **api:** the endpoints follow the router the app names ([3450d0f](https://github.com/wippyai/dataflow/commit/3450d0f40fb45584552dd36ce44600e67f55109f))
+* **api:** the endpoints follow the router the app names ([ee2f105](https://github.com/wippyai/dataflow/commit/ee2f1054d94842ffc657a6c5c4eacc33ce976a9e))
+* **client:** keep the kind of an error when context is added to its text ([8765e60](https://github.com/wippyai/dataflow/commit/8765e609046ea07ff26205065dbd6ad49918b0f8))
+* **client:** keep the kind of an error when context is added to its text ([4f8e941](https://github.com/wippyai/dataflow/commit/4f8e941da30675dc7b0978748255156d90274bc2))
+
 ## [0.7.49](https://github.com/wippyai/dataflow/compare/v0.7.48...v0.7.49) (2026-12-21)
 
 
