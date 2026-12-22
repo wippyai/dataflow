@@ -51,29 +51,29 @@ test-names:
 
 test-static:
 	node --test scripts/state_view_test.mjs
-	@command -v rg >/dev/null 2>&1 || { echo "test-static requires ripgrep (rg)"; exit 1; }
-	@if rg -n "keeper\\.views\\.dataflow|dataflow-link|Open full view" src/session/views/state.jet; then \
+	@if grep -En "keeper\.views\.dataflow|dataflow-link|Open full view" src/session/views/state.jet; then \
 		echo "dataflow state view must not link to keeper-owned UI"; \
 		exit 1; \
 	fi
-	@if rg -n "user_security_scope|runtime_process_(spawn|registry)" src test/_index.yaml; then \
+	@if grep -rnE "user_security_scope|runtime_process_(spawn|registry)" src test/_index.yaml; then \
 		echo "dataflow execution must inherit the exact caller actor and scope"; \
 		exit 1; \
 	fi
-	@if rg --files-without-match "test\.run_cases\(" src --glob '*_test.lua' | rg -q .; then \
+	@missing="$$(find src -name '*_test.lua' -exec grep -L 'test\.run_cases(' {} +)"; \
+	if test -n "$$missing"; then \
 		echo "every source test must execute through test.run_cases"; \
-		rg --files-without-match "test\.run_cases\(" src --glob '*_test.lua'; \
+		printf '%s\n' "$$missing"; \
 		exit 1; \
 	fi
-	@for test_file in $$(rg --files src -g '*_test.lua'); do \
+	@for test_file in $$(find src -name '*_test.lua' | sort); do \
 		test_name="$${test_file##*/}"; \
 		test_index="$${test_file%/*}/_index.yaml"; \
-		if ! test -f "$$test_index" || ! rg -q --fixed-strings "source: file://$$test_name" "$$test_index"; then \
+		if ! test -f "$$test_index" || ! grep -qF "source: file://$$test_name" "$$test_index"; then \
 			echo "source test is not registered in its own index: $$test_file"; \
 			exit 1; \
 		fi; \
 	done
-	@if rg -n "name: (overseer|wake|sweeper)_security_scope" src/_index.yaml; then \
+	@if grep -En "name: (overseer|wake|sweeper)_security_scope" src/_index.yaml; then \
 		echo "overseer authority must be module-owned, not consumer-injected"; \
 		exit 1; \
 	fi

@@ -1,4 +1,8 @@
 version: "1.0"
+# failure_log_test reads the records the runtime writes.
+logmanager:
+  stream_to_events: true
+  propagate_downstream: true
 workspace:
   replacements:
     wippy/dataflow: ../src
