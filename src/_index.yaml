@@ -519,7 +519,7 @@ entries:
     meta:
       description: "Agent framework for agent node execution"
     component: "wippy/agent"
-    version: ">=v0.5.10"
+    version: ">=v0.5.24"
 
   - name: dep.wippy.llm
     kind: ns.dependency
