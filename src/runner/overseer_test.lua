@@ -52,7 +52,11 @@ local function process_mock(captured)
                 return nil, process_error("NotFound", "name not registered")
             end,
         },
+        -- captured.monitors lists installed monitors; like the runtime, a pid is monitored once.
         monitor = function(pid)
+            for _, monitored in ipairs(captured.monitors) do
+                if monitored == tostring(pid) then return nil, "already monitoring" end
+            end
             table.insert(captured.monitors, tostring(pid))
             return true, nil
         end,
@@ -244,6 +248,99 @@ local function run_tests()
             test.not_nil(select(1, overseer.safety_reconcile(runtime)))
             test.eq(#observed.spawns, 1, "unclaimed work must be acquired once the database recovers")
             test.eq(#observed.failures, 0)
+        end)
+
+        for _, recovery in ipairs({ "hint", "safety scan" }) do
+            test.it("acquires work after a canonical lookup failure: " .. recovery, function()
+                local id = "lookup_failure"
+                activations[id] = activation(id, 1)
+                workflows[id] = workflow(id)
+                local runtime = overseer.new_runtime(CURRENT_EPOCH)
+                local lookup = overseer.process.registry.lookup
+                overseer.process.registry.lookup = function()
+                    return nil, process_error("Unavailable", "registry unavailable")
+                end
+                local handled, err = overseer.reconcile_activation(runtime, activations[id])
+                test.is_nil(handled)
+                test.contains(err, "registry unavailable")
+                test.eq(#observed.spawns, 0)
+                overseer.process.registry.lookup = lookup
+                if recovery == "hint" then
+                    test.is_true(select(1, overseer.handle_activation_hint(runtime, { dataflow_id = id })))
+                else
+                    test.not_nil(select(1, overseer.safety_reconcile(runtime)))
+                end
+                test.eq(#observed.spawns, 1)
+            end)
+
+            test.it("persists an owner failure after a failure-write error: " .. recovery, function()
+                local id = "failure_write"
+                activations[id] = activation(id, 1)
+                workflows[id] = workflow(id)
+                local runtime = overseer.new_runtime(CURRENT_EPOCH)
+                test.is_true(select(1, overseer.reconcile_activation(runtime, activations[id])))
+                local pid = observed.spawns[1].pid
+                observed.owners["dataflow." .. id] = nil
+                local fail_activation = overseer.commit.fail_activation
+                overseer.commit.fail_activation = function() return nil, "temporary write failure" end
+                local ok, err = overseer.handle_exit(runtime, { from = pid, result = { error = "owner crashed" } })
+                test.is_nil(ok)
+                test.contains(err, "temporary write failure")
+                overseer.commit.fail_activation = fail_activation
+                if recovery == "hint" then
+                    test.is_true(select(1, overseer.handle_activation_hint(runtime, { dataflow_id = id })))
+                else
+                    test.not_nil(select(1, overseer.safety_reconcile(runtime)))
+                end
+                test.eq(#observed.failures, 1)
+                test.eq(#observed.spawns, 1)
+            end)
+        end
+
+        test.it("arms the safety scan once per interval regardless of inbox traffic", function()
+            local inbox = { case_receive = function() return {} end }
+            local events = { case_receive = function() return {} end }
+            local safety = { case_receive = function() return {} end }
+            local other = { case_receive = function() return {} end }
+            local message = {
+                topic = function() return "unrelated" end,
+                payload = function() return { data = function() return nil end } end,
+            }
+            overseer.process.registry.register = function() return true, nil end
+            overseer.process.inbox = function() return inbox end
+            overseer.process.events = function() return events end
+            overseer.bootstrap = function() return true, nil end
+            overseer.next_pending_wake = function() return nil, nil end
+            local safety_arms = 0
+            overseer.time = {
+                parse = originals.time.parse,
+                now = originals.time.now,
+                RFC3339 = originals.time.RFC3339,
+                RFC3339NANO = originals.time.RFC3339NANO,
+                after = function(duration)
+                    if duration == "30s" then
+                        safety_arms = safety_arms + 1
+                        return safety
+                    end
+                    return other
+                end,
+            }
+            local script = {
+                { ok = true, channel = inbox, value = message },
+                { ok = true, channel = inbox, value = message },
+                { ok = true, channel = inbox, value = message },
+                { ok = true, channel = safety },
+                { ok = false },
+            }
+            local index = 0
+            overseer.channel = { select = function()
+                index = index + 1
+                return script[index]
+            end }
+
+            overseer.run({})
+
+            test.eq(safety_arms, 2, "traffic does not re-arm the pending safety scan; only its firing does")
         end)
 
         for _, repository in ipairs({ "activation_repo", "dataflow_repo" }) do
@@ -512,6 +609,34 @@ local function run_tests()
             test.eq(#observed.failures, 0)
         end)
 
+        test.it("spawns the final generation when signals commit during every claim of one chain", function()
+            activations.race = activation("race", 1)
+            workflows.race = workflow("race")
+            local claim = overseer.activation_repo.claim_epoch_tx
+            local commits = 0
+            overseer.activation_repo.claim_epoch_tx = function(...)
+                local result, err = claim(...)
+                if commits < 6 then
+                    commits = commits + 1
+                    activations.race.generation = activations.race.generation + 1
+                    activations.race.owner_epoch = nil
+                end
+                return result, err
+            end
+
+            local runtime = overseer.new_runtime(CURRENT_EPOCH)
+            local ok, err = overseer.reconcile_activation(runtime, activations.race)
+            test.is_nil(err)
+            test.is_true(ok)
+            test.eq(#observed.spawns, 1, "one owner for the final generation")
+            test.eq(observed.spawns[1].args.activation_generation, 7)
+
+            local _, safety_err = overseer.safety_reconcile(runtime)
+            test.is_nil(safety_err)
+            test.eq(#observed.spawns, 1, "the safety scan does not spawn a second owner")
+            test.eq(#observed.failures, 0)
+        end)
+
         for _, ordering in ipairs({"lookup", "exit"}) do
             test.it("completes signal resume after passivation with ordered " .. ordering, function()
                 local id = "passivated_" .. ordering
@@ -704,6 +829,42 @@ local function run_tests()
                 success = true, passivated = true, activation_generation = 1,
             } } })))
             test.is_nil(overseer.overseer_state.owner_for_pid(runtime.ownership, pid))
+            test.eq(#observed.failures, 0)
+        end)
+
+        test.it("monitors the owner that already holds the name when spawning", function()
+            activations.taken = activation("taken", 1)
+            workflows.taken = workflow("taken")
+            local spawn_context = overseer.process.with_context
+            overseer.process.with_context = function(context)
+                local spawner = spawn_context(context)
+                function spawner:spawn_monitored()
+                    observed.owners[self.name] = "pid-direct-call"
+                    return "pid-direct-call", nil
+                end
+                return spawner
+            end
+            test.is_true(select(1, overseer.reconcile_activation(
+                overseer.new_runtime(CURRENT_EPOCH), activations.taken)))
+            test.eq(observed.monitors[1], "pid-direct-call")
+        end)
+
+        test.it("releases an owner that parks between the spawn and its monitor", function()
+            activations.parked = activation("parked", 1)
+            workflows.parked = workflow("parked")
+            local spawn_context = overseer.process.with_context
+            overseer.process.with_context = function(context)
+                local spawner = spawn_context(context)
+                function spawner:spawn_monitored()
+                    activations.parked.desired_active = false
+                    return "pid-direct-call", nil
+                end
+                return spawner
+            end
+            overseer.process.monitor = function() return nil, "pid not registered" end
+            local runtime = overseer.new_runtime(CURRENT_EPOCH)
+            test.is_true(select(1, overseer.reconcile_activation(runtime, activations.parked)))
+            test.is_nil(overseer.overseer_state.owner_for_dataflow(runtime.ownership, "parked"))
             test.eq(#observed.failures, 0)
         end)
 

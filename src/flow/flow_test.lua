@@ -15,6 +15,23 @@ end
 
 local function define_tests()
     describe("flow builder", function()
+        it("keeps the failure text and the cause of a failed run", function()
+            local result, err = (flow.create() :: any)
+                :with_input({ kind = "Unavailable", message = "Service unavailable", retryable = true, details = { code = "X" } })
+                :func("userspace.dataflow.node.func:native_error_func")
+                :run()
+
+            test.is_nil(result)
+            test.eq(type(err), "userdata")
+            test.eq(err:kind(), "WorkflowFailed")
+            local failed = err:details().error_details[1]
+            test.eq(tostring(err), "Failed to execute workflow: Node [" .. failed.node_id .. "] failed: Service unavailable")
+            test.eq("run: " .. err, "run: " .. tostring(err))
+            test.eq(failed.error.cause.kind, "Unavailable")
+            test.is_true(failed.error.cause.retryable)
+            test.eq(failed.error.cause.details.code, "X")
+        end)
+
         for _, placement in ipairs({"root", "parallel", "cycle"}) do
             it("inlines reusable templates without retry fields in " .. placement, function()
                 local template = (flow.template() :: any):func("example:first", {context = {value = 7}})
@@ -97,15 +114,45 @@ local function define_tests()
             end
         end)
 
+        it("preserves agent retry declarations through the builder and nested templates", function()
+            local config = { retry_policy = { maximum_attempts = 0 }, schedule_to_close_timeout = "15m" }
+            local template = (flow.template() :: any):agent("example.agent", config)
+            for _, builder in ipairs({
+                (flow.create() :: any):with_input({}):agent("example.agent", config),
+                (flow.create() :: any):with_input({items = {1}}):parallel({source_array_key = "items", template = template}),
+                (flow.create() :: any):with_input({}):cycle({template = template, max_iterations = 2}),
+            }) do
+                local result, err = compiler.compile(builder.operations, {})
+                test.is_nil(err)
+                local found = false
+                for _, node in pairs(result.graph.nodes) do
+                    if node.node_type == "userspace.dataflow.node.agent:node" then
+                        found = true
+                        test.eq(node.config.schedule_to_close_timeout, "15m")
+                        test.eq(node.config.retry_policy.maximum_attempts, 0)
+                    end
+                end
+                test.is_true(found)
+            end
+        end)
+
+        it("rejects a per-attempt timeout and a window without a policy on agents", function()
+            for field, message in pairs({ start_to_close_timeout = "only on func",
+                schedule_to_close_timeout = "requires retry_policy" }) do
+                local ok, err = pcall(function()
+                    (flow.create() :: any):agent("example.agent", {[field] = "1s"})
+                end)
+                test.is_false(ok)
+                test.contains(tostring(err), message)
+            end
+        end)
+
         it("rejects retry declarations before non-func builders discard them", function()
-            for _, method in ipairs({"agent", "cycle", "parallel", "signal", "join"}) do
+            for _, method in ipairs({"cycle", "parallel", "signal", "join"}) do
                 for _, field in ipairs({"retry_policy", "start_to_close_timeout", "schedule_to_close_timeout"}) do
                     local builder = flow.create() :: any
                     local config = {[field] = field == "retry_policy" and {} or "1s"}
-                    local ok, err = pcall(function()
-                        if method == "agent" then builder:agent("example.agent", config)
-                        else builder[method](builder, config) end
-                    end)
+                    local ok, err = pcall(function() builder[method](builder, config) end)
                     test.is_false(ok)
                     test.contains(tostring(err), "only on func")
                 end
@@ -113,7 +160,7 @@ local function define_tests()
         end)
 
         it("rejects retry declarations on other node kinds including nested operations", function()
-            for _, kind in ipairs({ "agent", "cycle", "parallel", "signal", "state" }) do
+            for _, kind in ipairs({ "cycle", "parallel", "signal", "state" }) do
                 for _, field in ipairs({ "retry_policy", "start_to_close_timeout", "schedule_to_close_timeout" }) do
                     local config: any = { func_id = "example:call", agent_id = "example.agent" }
                     config[field] = field == "retry_policy" and {} or "1s"

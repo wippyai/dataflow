@@ -3,6 +3,7 @@ local client = require("client")
 local consts = require("consts")
 local agent_ref = require("agent_ref")
 local ctx = require("ctx")
+local delegation_result = require("delegation_result")
 
 local function is_empty_table(value)
     if type(value) ~= "table" then
@@ -154,7 +155,11 @@ local function handle(args)
         return nil, "Delegated workflow completed without output"
     end
 
-    return output
+    local artifacts, artifacts_err = (c :: any):artifacts(dataflow_id)
+    if artifacts_err then
+        return nil, artifacts_err
+    end
+    return delegation_result.with_artifacts(output, artifacts)
 end
 
 return { handle = handle }

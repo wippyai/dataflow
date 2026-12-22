@@ -4,6 +4,7 @@ local ctx = require("ctx")
 local agent_ref = require("agent_ref")
 local compiler = require("df_compiler")
 local retry = require("retry")
+local failure = require("failure")
 local client = require("df_client")
 local consts = require("df_consts")
 
@@ -119,6 +120,8 @@ function FlowBuilder:agent(agent_id, config)
     local agent_config = {
         agent_id = agent_id ~= "" and agent_id or nil,
         model = config.model,
+        retry_policy = config.retry_policy,
+        schedule_to_close_timeout = config.schedule_to_close_timeout,
         arena = {
             prompt = arena_config.prompt,
             max_iterations = arena_config.max_iterations or DEFAULTS.AGENT_MAX_ITERATIONS,
@@ -366,7 +369,7 @@ function FlowBuilder:run()
     else
         local c, client_err = client.new()
         if client_err then
-            return nil, "Failed to create dataflow client: " .. client_err
+            return nil, failure.prefix("Failed to create dataflow client: ", client_err)
         end
 
         local workflow_metadata = self.metadata or {}
@@ -378,7 +381,7 @@ function FlowBuilder:run()
         })
 
         if create_err then
-            return nil, "Failed to create workflow: " .. create_err
+            return nil, failure.prefix("Failed to create workflow: ", create_err)
         end
 
         local outputs, exec_err = (c --[[@as any]]):execute(dataflow_id, {
@@ -386,7 +389,7 @@ function FlowBuilder:run()
         })
 
         if exec_err then
-            return nil, "Failed to execute workflow: " .. exec_err
+            return nil, failure.prefix("Failed to execute workflow: ", exec_err)
         end
 
         if outputs.data then
@@ -420,7 +423,7 @@ function FlowBuilder:start()
 
     local c, client_err = client.new()
     if client_err then
-        return nil, "Failed to create dataflow client: " .. client_err
+        return nil, failure.prefix("Failed to create dataflow client: ", client_err)
     end
 
     local workflow_metadata = self.metadata or {}
@@ -432,7 +435,7 @@ function FlowBuilder:start()
     })
 
     if create_err then
-        return nil, "Failed to create workflow: " .. create_err
+        return nil, failure.prefix("Failed to create workflow: ", create_err)
     end
 
     local start_result, start_err = (c --[[@as any]]):start(dataflow_id, {
@@ -440,7 +443,7 @@ function FlowBuilder:start()
     })
 
     if start_err then
-        return nil, "Failed to start workflow: " .. start_err
+        return nil, failure.prefix("Failed to start workflow: ", start_err)
     end
 
     return dataflow_id, nil

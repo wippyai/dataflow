@@ -20,6 +20,20 @@ entries:
       actor: {id: dataflow.test}
       policies: [app:test_policy]
 
+  - name: view_resources_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: dataflow
+    source: file://view_resources_test.lua
+    method: run_tests
+    modules: [registry]
+    imports:
+      test: wippy.test:test
+    security:
+      actor: {id: dataflow.test}
+      policies: [app:test_policy]
+
   - name: large_scope_test
     kind: function.lua
     meta:
@@ -53,6 +67,59 @@ entries:
       dataflow_repo: userspace.dataflow.persist:dataflow_repo
       execution_frame: userspace.dataflow:execution_frame
       authority: app.await_authority:authority
+
+  - name: no_module_settings_policy
+    kind: security.policy
+    groups: [app:no_module_settings]
+    policy:
+      resources: "userspace.dataflow.env:*"
+      actions: env.get
+      effect: deny
+
+  - name: caller_rights_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: dataflow
+    source: file://caller_rights_test.lua
+    method: run_tests
+    modules: [security, funcs, time, json, env, sql, uuid]
+    imports:
+      test: wippy.test:test
+      client: userspace.dataflow:client
+      flow: userspace.dataflow.flow:flow
+      consts: userspace.dataflow:consts
+      authority: app.await_authority:authority
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
+    security:
+      actor: {id: dataflow.test}
+      policies: [app:test_policy]
+
+  - name: caller_rights_start
+    kind: function.lua
+    source: file://caller_rights_test.lua
+    method: start_flow
+    modules: [security, funcs, time, json, env, sql, uuid]
+    imports:
+      test: wippy.test:test
+      client: userspace.dataflow:client
+      flow: userspace.dataflow.flow:flow
+      consts: userspace.dataflow:consts
+      authority: app.await_authority:authority
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
+
+  - name: caller_rights_delegate
+    kind: function.lua
+    source: file://caller_rights_test.lua
+    method: start_delegation
+    modules: [security, funcs, time, json, env, sql, uuid]
+    imports:
+      test: wippy.test:test
+      client: userspace.dataflow:client
+      flow: userspace.dataflow.flow:flow
+      consts: userspace.dataflow:consts
+      authority: app.await_authority:authority
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
 
   - name: lifecycle_behavior_trait
     kind: registry.entry

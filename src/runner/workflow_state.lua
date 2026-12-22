@@ -6,6 +6,7 @@ local commit = require("commit")
 local dataflow_repo = require("dataflow_repo")
 local data_reader = require("data_reader")
 local consts = require("consts")
+local retry = require("retry")
 
 local workflow_state = {}
 local methods = {}
@@ -676,7 +677,7 @@ function methods:_reconstruct_active_yields()
         local reservation = parent_node.metadata and parent_node.metadata.func_retry
         if yield_context.wait_for_timer and reservation ~= nil then
             if type(reservation) ~= "table" or reservation.in_flight or not reservation.wait_until or
-               yield_id ~= parent_node_id .. ":retry:" .. tostring(reservation.attempt) or
+               yield_id ~= retry.wait_id(parent_node_id, reservation) or
                yield_context.timeout_deadline ~= reservation.wait_until then
                 goto continue
             end

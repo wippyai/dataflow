@@ -64,6 +64,15 @@ profiles:
       "userspace.dataflow.node.agent.stub:recovery_store:id_column_name": store_key
       "userspace.dataflow.node.agent.stub:recovery_store:payload_column_name": store_value
       "userspace.dataflow.node.agent.stub:recovery_store:expire_column_name": expires_at
+  restart_provider_pause:
+    override:
+      "app:restart_probe.create:method": create_provider_pause
+      "userspace.dataflow.node.agent.stub:recovery_store:kind": store.sql
+      "userspace.dataflow.node.agent.stub:recovery_store:database": app:db
+      "userspace.dataflow.node.agent.stub:recovery_store:table_name": restart_recovery_store
+      "userspace.dataflow.node.agent.stub:recovery_store:id_column_name": store_key
+      "userspace.dataflow.node.agent.stub:recovery_store:payload_column_name": store_value
+      "userspace.dataflow.node.agent.stub:recovery_store:expire_column_name": expires_at
   restart_round_children:
     override:
       "app:restart_probe.create:method": create_round_children
@@ -154,6 +163,8 @@ override:
   "userspace.dataflow.node.agent:agent_recovery_completion_test:security.policies": [app:test_policy]
   "userspace.dataflow.inspection_test:test:security.actor.id": dataflow.test
   "userspace.dataflow.inspection_test:test:security.policies": [app:test_policy]
+  "userspace.dataflow.api_test:test:security.actor.id": dataflow.test
+  "userspace.dataflow.api_test:test:security.policies": [app:test_policy]
   "app:node_decode_test:security.actor.id": dataflow.test
   "app:node_decode_test:security.policies": [app:test_policy]
   "app:wait_for_boot:security.actor.id": dataflow.test
@@ -176,6 +187,8 @@ override:
   "userspace.dataflow.node.agent:agent_after_persist_test:security.policies": [app:test_policy]
   "userspace.dataflow.node.agent:agent_parallel_tools_test:security.actor.id": dataflow.test
   "userspace.dataflow.node.agent:agent_parallel_tools_test:security.policies": [app:test_policy]
+  "userspace.dataflow.node.agent:agent_provider_pause_test:security.actor.id": dataflow.test
+  "userspace.dataflow.node.agent:agent_provider_pause_test:security.policies": [app:test_policy]
   "userspace.dataflow.node.agent:agent_stable_prefix_test:security.actor.id": dataflow.test
   "userspace.dataflow.node.agent:agent_stable_prefix_test:security.policies": [app:test_policy]
   "userspace.dataflow.node.agent:agent_tool_recovery_test:security.actor.id": dataflow.test
@@ -200,6 +213,8 @@ override:
   "userspace.dataflow.node.cycle:cycle_test:security.policies": [app:test_policy]
   "userspace.dataflow.node.func:func_child_output_test:security.actor.id": dataflow.test
   "userspace.dataflow.node.func:func_child_output_test:security.policies": [app:test_policy]
+  "userspace.dataflow.flow:flow_test:security.actor.id": dataflow.test
+  "userspace.dataflow.flow:flow_test:security.policies": [app:test_policy]
   "userspace.dataflow.node.func:func_test:security.actor.id": dataflow.test
   "userspace.dataflow.node.func:func_test:security.policies": [app:test_policy]
   "userspace.dataflow.node.func:node_test:security.actor.id": dataflow.test
@@ -250,6 +265,8 @@ override:
   "userspace.dataflow.runner:workflow_state_test:security.policies": [app:test_policy]
   "userspace.dataflow.template:graph_test:security.actor.id": dataflow.test
   "userspace.dataflow.template:graph_test:security.policies": [app:test_policy]
+  "userspace.dataflow:activation_test:security.actor.id": dataflow.test
+  "userspace.dataflow:activation_test:security.policies": [app:test_policy]
   "userspace.dataflow:agent_ref_test:security.actor.id": dataflow.test
   "userspace.dataflow:agent_ref_test:security.policies": [app:test_policy]
   "userspace.dataflow:client_test:security.actor.id": dataflow.test

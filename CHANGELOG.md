@@ -5,6 +5,83 @@
 * Preserve an agent node's successful fallback route across iterations and recovery, clearing it when the configured agent or model changes. Requires Agent 0.5.5 or later.
 * Wake an existing orchestrator when it claims a signal generation. A clean exit that released an older generation no longer fails newly activated work; actual owner crashes still fail without restarting the workflow.
 
+## [0.7.49](https://github.com/wippyai/dataflow/compare/v0.7.48...v0.7.49) (2026-12-21)
+
+
+### Features
+
+* **client:** activate and wait for a workflow in two steps ([9bc519f](https://github.com/wippyai/dataflow/commit/9bc519f4666b3fb10cce414cbbe5dc70b039654a))
+* **client:** activate and wait for a workflow in two steps ([fcc0f3a](https://github.com/wippyai/dataflow/commit/fcc0f3a920dc3ff8869044ceec2e4b05b43b30da))
+
+
+### Bug Fixes
+
+* **retention:** a pass that removes nothing is logged at debug ([ac2b24f](https://github.com/wippyai/dataflow/commit/ac2b24f8f70dcdf5ecb0badb93c7c0d91f8db0bf))
+* **retention:** a pass that removes nothing is logged at debug ([e1207c9](https://github.com/wippyai/dataflow/commit/e1207c9017668cd89bf96edc46ba2409c7bd9c4c))
+* **session:** the state view reads its run again when the connection is back ([b7ffd32](https://github.com/wippyai/dataflow/commit/b7ffd325361d840e85ee30bc5ced19b4a61f57b7))
+
+## [0.7.48](https://github.com/wippyai/dataflow/compare/v0.7.47...v0.7.48) (2026-12-21)
+
+
+### Features
+
+* **session:** an application names the library that builds a session run's chat artifact ([#171](https://github.com/wippyai/dataflow/issues/171)) ([960b9e0](https://github.com/wippyai/dataflow/commit/960b9e0bca555959f46cbe3159d599f13040d70e))
+
+
+### Bug Fixes
+
+* **agent:** a failed agent load keeps its typed cause ([#173](https://github.com/wippyai/dataflow/issues/173)) ([a81f41e](https://github.com/wippyai/dataflow/commit/a81f41eb5508674a646e9dee8c471403ffd94f41))
+* **session:** a run's page shows no error in a chat that isolates its content ([#178](https://github.com/wippyai/dataflow/issues/178)) ([4205f16](https://github.com/wippyai/dataflow/commit/4205f1622efa75c118b2d933b926653dec9b5127))
+* **session:** state view rows stay on one line, count in words and name their numbers ([#169](https://github.com/wippyai/dataflow/issues/169)) ([ed0dced](https://github.com/wippyai/dataflow/commit/ed0dced38f61647e9a45b11a778d9f93985542e8))
+
+## [0.7.47](https://github.com/wippyai/dataflow/compare/v0.7.46...v0.7.47) (2026-12-21)
+
+
+### Bug Fixes
+
+* **session:** starting a run needs no right to read module settings ([#170](https://github.com/wippyai/dataflow/issues/170)) ([1b4b357](https://github.com/wippyai/dataflow/commit/1b4b357b5678f3a0083d2da6d1a66e00553ad15f))
+
+## [0.7.46](https://github.com/wippyai/dataflow/compare/v0.7.45...v0.7.46) (2026-12-21)
+
+
+### Features
+
+* **session:** session_artifact_func_id requirement names the chat artifact function for session runs ([#166](https://github.com/wippyai/dataflow/issues/166)) ([f6151c6](https://github.com/wippyai/dataflow/commit/f6151c64d660e549fcad43692f7475954d6c06db))
+
+
+### Bug Fixes
+
+* **session:** return a delegated agent's artifacts with the delegation result ([#168](https://github.com/wippyai/dataflow/issues/168)) ([141bac8](https://github.com/wippyai/dataflow/commit/141bac8a1d36307b407dcfecf17b913b6ba65e5f))
+
+## [0.7.45](https://github.com/wippyai/dataflow/compare/v0.7.44...v0.7.45) (2026-12-20)
+
+
+### Bug Fixes
+
+* **session:** ship a built stylesheet for the dataflow views instead of the Tailwind CDN script ([#164](https://github.com/wippyai/dataflow/issues/164)) ([7549fb5](https://github.com/wippyai/dataflow/commit/7549fb592f9d9a045752412cdf777827761c9ad7))
+
+## [0.7.44](https://github.com/wippyai/dataflow/compare/v0.7.43...v0.7.44) (2026-12-16)
+
+
+### Bug Fixes
+
+* **overseer:** run the safety scan at its interval under traffic ([#162](https://github.com/wippyai/dataflow/issues/162)) ([3620ea3](https://github.com/wippyai/dataflow/commit/3620ea3f6aedbda8e092a6ee0f04e45967ee6f69))
+
+## [0.7.43](https://github.com/wippyai/dataflow/compare/v0.7.42...v0.7.43) (2026-12-16)
+
+
+### Bug Fixes
+
+* **overseer:** keep driving a decision chain while the durable generation advances ([#160](https://github.com/wippyai/dataflow/issues/160)) ([d800ecb](https://github.com/wippyai/dataflow/commit/d800ecb25768857a3a54ecfed3dfdd4f8a452d58))
+
+## [0.7.42](https://github.com/wippyai/dataflow/compare/v0.7.41...v0.7.42) (2026-12-16)
+
+
+### Bug Fixes
+
+* **func:** reject invalid persisted retry state ([#155](https://github.com/wippyai/dataflow/issues/155)) ([2c79d97](https://github.com/wippyai/dataflow/commit/2c79d9724134241c3ccf177a575cf0195b866142))
+* **persist:** store non-JSON text declared as JSON with the text content type ([#159](https://github.com/wippyai/dataflow/issues/159)) ([e69f3a7](https://github.com/wippyai/dataflow/commit/e69f3a7c58fbe032e7ffe0152ba2eddbc6d7814d))
+
 ## [0.7.41](https://github.com/wippyai/dataflow/compare/v0.7.40...v0.7.41) (2026-12-07)
 
 

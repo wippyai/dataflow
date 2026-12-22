@@ -584,6 +584,28 @@ entries:
       agent_consts: userspace.dataflow.node.agent:consts
     method: run_tests
 
+  - name: agent_provider_pause_test
+    kind: function.lua
+    meta:
+      name: Agent provider pause
+      type: test
+      comment: A declared retry policy carries an agent step over a passing provider refusal with a durable wait.
+      group: Workflow / Agent Node
+      timeout: "120s"
+    source: file://agent_provider_pause_test.lua
+    modules: [uuid, time, json, process]
+    imports:
+      test: wippy.test:test
+      client: userspace.dataflow:client
+      commit: userspace.dataflow.persist:commit
+      consts: userspace.dataflow:consts
+      data_reader: userspace.dataflow.persist:data_reader
+      node_reader: userspace.dataflow.persist:node_reader
+      workflow_state: userspace.dataflow.runner:workflow_state
+      agent_consts: userspace.dataflow.node.agent:consts
+      recovery_helpers: userspace.dataflow.node.agent.stub:recovery_helpers
+    method: run_tests
+
   - name: check_completion_test
     kind: function.lua
     meta:

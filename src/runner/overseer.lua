@@ -25,6 +25,7 @@ local NAME = "dataflow.overseer"
 local TOPIC = "dataflow.activation.changed"
 local SAFETY_INTERVAL = "30s"
 local SCAN_LIMIT = 100
+local MAX_STEPS_PER_GENERATION = 10
 local RUNTIME_EPOCH_ENV = "userspace.dataflow.env:runtime_epoch"
 
 type OwnerReference = {
@@ -256,9 +257,19 @@ local function failure_message(event: any): string
     return "active orchestrator exited before reaching a durable terminal or waiting state"
 end
 
+local function monitor_owner(pid: string): (boolean, string?)
+    local ok, monitored, monitor_err = pcall(M.process.monitor, pid)
+    if ok and (monitored == true or is_already_monitoring(monitored) or is_already_monitoring(monitor_err)) then
+        return true, nil
+    end
+    return false, not ok and tostring(monitored) or tostring(monitor_err or "monitor failed")
+end
+
 function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, string?)
     local decision = initial
-    for _ = 1, 10 do
+    local steps = 0
+    local chain_generation: number? = nil
+    while true do
         if not decision or decision.kind == M.overseer_state.ACTION.NONE then
             if decision and (decision.reason == "owner_monitored" or
                 decision.reason == "existing_owner_claimed" or
@@ -280,6 +291,16 @@ function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, stri
         local dataflow_id = decision.dataflow_id
         local generation = decision.generation
         if not dataflow_id or not generation then return nil, "decision identity is missing" end
+        -- A newer durable generation is progress made by a committer, not by this
+        -- chain; only steps that leave the generation unchanged can livelock.
+        if generation ~= chain_generation then
+            chain_generation = generation
+            steps = 0
+        end
+        steps = steps + 1
+        if steps > MAX_STEPS_PER_GENERATION then
+            return nil, "overseer decision chain exceeded safety bound"
+        end
 
         if decision.kind == M.overseer_state.ACTION.INSPECT_OWNER then
             local pid, lookup_err = lookup_owner(dataflow_id)
@@ -329,9 +350,7 @@ function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, stri
 
         elseif decision.kind == M.overseer_state.ACTION.MONITOR then
             if not decision.pid then return nil, "monitor decision has no PID" end
-            local ok, monitored, monitor_err = pcall(M.process.monitor, decision.pid)
-            local monitor_ok = ok and (monitored == true or
-                is_already_monitoring(monitored) or is_already_monitoring(monitor_err))
+            local monitor_ok, monitor_err = monitor_owner(decision.pid :: string)
             local registered_pid = nil
             if not monitor_ok then registered_pid = select(1, lookup_owner(dataflow_id)) end
             decision = select(1, apply_transition(runtime,
@@ -341,7 +360,7 @@ function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, stri
                     pid = decision.pid,
                     monitor_ok = monitor_ok,
                     registered_pid = registered_pid,
-                    error = not ok and tostring(monitored) or tostring(monitor_err or "monitor failed"),
+                    error = monitor_err,
                 })))
 
         elseif decision.kind == M.overseer_state.ACTION.STOP then
@@ -433,9 +452,20 @@ function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, stri
                         })))
                     if spawn_pid and decision and decision.kind == M.overseer_state.ACTION.MONITOR and
                         decision.pid == tostring(spawn_pid) then
-                        -- spawn_monitored installs this monitor before dispatch.
-                        -- Monitoring again can fail after a fast clean exit even
-                        -- though the original EXIT is already on its way.
+                        -- A spawn under a taken name answers with the process that holds
+                        -- it and installs no monitor, so the monitor is requested here.
+                        -- A refusal means the process has exited: an activation it
+                        -- released needs no EXIT, any other one waits for the EXIT of
+                        -- the process this spawn started.
+                        local latest = nil
+                        if not monitor_owner(tostring(spawn_pid)) then
+                            local latest_err = nil
+                            latest, latest_err = M.activation_repo.get(dataflow_id)
+                            if latest_err then return nil, tostring(latest_err) end
+                        end
+                        if latest and (latest.desired_active ~= true or tonumber(latest.generation) ~= generation) then
+                            return M.reconcile_activation(runtime, latest)
+                        end
                         decision = select(1, apply_transition(runtime,
                             M.overseer_state.on_monitor_observation(runtime.ownership, {
                                 dataflow_id = dataflow_id, generation = generation,
@@ -474,7 +504,6 @@ function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, stri
         end
         ::continue_decision::
     end
-    return nil, "overseer decision chain exceeded safety bound"
 end
 
 function M.reconcile_activation(
@@ -755,8 +784,9 @@ function M.run(_args: any)
     local inbox = M.process.inbox()
     local events = M.process.events()
 
+    -- The scan runs every interval; traffic must not postpone it.
+    local safety_timer = M.time.after(SAFETY_INTERVAL)
     while true do
-        local safety_timer = M.time.after(SAFETY_INTERVAL)
         local wake_timer = nil
         local cases = { inbox:case_receive(), events:case_receive(), safety_timer:case_receive() }
 
@@ -804,6 +834,7 @@ function M.run(_args: any)
                 reconcile_or_log(runtime, M.promote_due)
             end
         else
+            safety_timer = M.time.after(SAFETY_INTERVAL)
             reconcile_or_log(runtime, runtime.bootstrapped and M.safety_reconcile or M.bootstrap)
         end
     end

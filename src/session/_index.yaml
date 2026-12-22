@@ -17,11 +17,36 @@ entries:
         Uses the existing userspace.dataflow.views:state view to display live workflow status.
     source: file://artifact.lua
     modules:
-      - json
       - ctx
     imports:
       artifact_repo: wippy.session.persist:artifact_repo
+      session_artifact: userspace.dataflow.session:state_view_artifact
     method: handle
+
+  # userspace.dataflow.session:state_view_artifact
+  - name: state_view_artifact
+    kind: library.lua
+    meta:
+      comment: Default session_artifact library; builds the dataflow state view artifact.
+    source: file://state_view_artifact.lua
+    modules:
+      - json
+    imports:
+      approval_projection: wippy.session.approval:projection
+
+  # userspace.dataflow.session:state_view_artifact_test
+  - name: state_view_artifact_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: dataflow
+      comment: The default session artifact is the dataflow state view page.
+    source: file://state_view_artifact_test.lua
+    imports:
+      test: wippy.test:test
+      state_view_artifact: userspace.dataflow.session:state_view_artifact
+    method: run_tests
+
   # userspace.dataflow.session:delegate
   - name: delegate
     kind: function.lua
@@ -47,4 +72,25 @@ entries:
       agent_ref: userspace.dataflow:agent_ref
       client: userspace.dataflow:client
       consts: userspace.dataflow:consts
+      delegation_result: userspace.dataflow.session:delegation_result
     method: handle
+
+  # userspace.dataflow.session:delegation_result
+  - name: delegation_result
+    kind: library.lua
+    meta:
+      comment: The result a delegation returns to the session, with the artifacts its delegated agent created.
+    source: file://delegation_result.lua
+
+  # userspace.dataflow.session:delegation_result_test
+  - name: delegation_result_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: dataflow
+      comment: A delegation result carries the delegated agent's artifacts and never a control the output wrote.
+    source: file://delegation_result_test.lua
+    method: run_tests
+    imports:
+      test: wippy.test:test
+      delegation_result: userspace.dataflow.session:delegation_result

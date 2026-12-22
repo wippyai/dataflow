@@ -96,6 +96,11 @@ local function eligible_flows(query, flow_ids, postgres, cutoff)
     return eligible
 end
 
+-- Whether a pass deleted anything.
+function M.removed(stats: { [string]: any }): boolean
+    return stats.data > 0 or stats.commits > 0 or stats.finished > 0
+end
+
 -- Each pass reuses a cutoff across pages, with no DB transaction between pages.
 -- Caller owns the database handle. A yield may return false to end the pass.
 function M.run(db, options, yield_batch)

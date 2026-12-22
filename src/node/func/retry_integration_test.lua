@@ -60,6 +60,34 @@ end
 
 local function define_tests()
     describe("Durable func retry integration", function()
+        it("routes malformed persisted retry state to the node error output", function()
+            local c, id, node_id = create({retry_policy = {}}, {value = "must not execute"}, {func_retry = {}})
+            finish(c, id)
+            local output = rows(id, consts.DATA_TYPE.WORKFLOW_OUTPUT)
+            test.eq(#output, 1)
+            test.eq(output[1].key, "error")
+            test.eq(decode(output[1].content).code, "INVALID_RETRY_STATE")
+            local node = node_reader.with_dataflow(id):with_nodes(node_id):one()
+            test.is_false(node.metadata.func_retry)
+            test.eq(#rows(id, consts.DATA_TYPE.NODE_YIELD, node_id), 0)
+        end)
+
+        it("fails a malformed retry deadline without creating a timer", function()
+            local c, id, node_id = create({retry_policy = {}}, {value = "must not execute"}, {func_retry = {
+                attempt = 1, first_attempt_at = time.now():unix_nano() / time.MILLISECOND,
+                in_flight = false, wait_until = "not a deadline",
+            }})
+            finish(c, id)
+            local output = rows(id, consts.DATA_TYPE.WORKFLOW_OUTPUT)
+            test.eq(#output, 1)
+            test.eq(output[1].key, "error")
+            test.eq(decode(output[1].content).code, "RETRY_WAIT_FAILED")
+            local node = node_reader.with_dataflow(id):with_nodes(node_id):one()
+            test.eq(node.status, consts.STATUS.COMPLETED_FAILURE)
+            test.is_false(node.metadata.func_retry)
+            test.eq(#rows(id, consts.DATA_TYPE.NODE_YIELD, node_id), 0)
+        end)
+
         it("preserves caller attempt and idempotency context on policy-free calls", function()
             local c, id = create({context = {attempt = 41, idempotency_key = "caller-owned-key"}},
                 {value = "legacy call"})
@@ -137,11 +165,10 @@ local function define_tests()
             test.eq(decode(output[1].content).attempt, 2)
         end)
 
-        it("rejects retry and timeout declarations on every other raw node kind", function()
+        it("rejects retry and timeout declarations on raw node kinds without retries", function()
             local c, err = client.new()
             test.is_nil(err)
-            for _, kind in ipairs({"userspace.dataflow.node.agent:node", "userspace.dataflow.node.cycle:cycle",
-                "userspace.dataflow.node.parallel:parallel", "userspace.dataflow.node.signal:node",
+            for _, kind in ipairs({"userspace.dataflow.node.cycle:cycle", "userspace.dataflow.node.parallel:parallel", "userspace.dataflow.node.signal:node",
                 "userspace.dataflow.node.state:state", "example:await"}) do
                 for _, field in ipairs({"retry_policy", "start_to_close_timeout", "schedule_to_close_timeout"}) do
                     local declaration = {[field] = field == "retry_policy" and {} or "1s"}
@@ -236,6 +263,26 @@ local function define_tests()
             finish(c, id)
             test.eq(decode(rows(id, consts.DATA_TYPE.WORKFLOW_OUTPUT)[1].content).attempt, 2)
             test.eq(#rows(id, consts.DATA_TYPE.NODE_YIELD_RESULT, node_id), 1)
+        end)
+
+        it("resumes a stored backoff whose deadline is still ahead", function()
+            local deadline = time.now():add(400 * time.MILLISECOND):format(time.RFC3339NANO)
+            local c, id, node_id = create({retry_policy = {maximum_attempts = 3}}, {}, {func_retry = {
+                attempt = 1, first_attempt_at = time.now():unix_nano() / time.MILLISECOND,
+                in_flight = false, wait_until = deadline, last_error = {kind = "Unavailable", message = "Call failed"},
+            }})
+            local wait_id = node_id .. ":retry:1"
+            test.is_nil(select(2, commit.execute(id, uuid.v7(), {
+                {type = consts.COMMAND_TYPES.UPDATE_NODE, payload = {node_id = node_id, status = consts.STATUS.WAITING}},
+                {type = consts.COMMAND_TYPES.CREATE_DATA, payload = {data_id = uuid.v7(), node_id = node_id,
+                    data_type = consts.DATA_TYPE.NODE_YIELD, key = wait_id, content_type = consts.CONTENT_TYPE.JSON,
+                    content = {node_id = node_id, yield_id = wait_id, reply_to = consts.MESSAGE_TOPIC.YIELD_REPLY_PREFIX .. node_id,
+                        yield_context = {run_nodes = {}, wait_for_timer = true, timeout_deadline = deadline, park_ack = true}}}},
+            })))
+            finish(c, id)
+            test.eq(decode(rows(id, consts.DATA_TYPE.WORKFLOW_OUTPUT)[1].content).attempt, 2)
+            test.eq(#rows(id, consts.DATA_TYPE.NODE_YIELD_RESULT, node_id), 1)
+            test.is_true(time.now():after(time.parse(time.RFC3339NANO, deadline)))
         end)
 
         for _, stage in ipairs({"reservation", "wait", "inputs", "missing_func", "missing_input", "policy"}) do
