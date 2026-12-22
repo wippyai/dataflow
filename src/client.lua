@@ -2,17 +2,24 @@ local uuid = require("uuid")
 local time = require("time")
 local consts = require("dataflow_consts")
 local failure = require("failure")
+local json = require("json")
+local dataflow_repo = require("dataflow_repo")
+local commit = require("commit")
+local data_reader = require("data_reader")
+local funcs = require("funcs")
+local security = require("security")
+local execution_frame = require("execution_frame")
 
--- Get default dependencies (lazy loaded)
+-- Get default dependencies
 local function get_default_deps()
     return {
-        dataflow_repo = require("dataflow_repo"),
-        commit = require("commit"),
-        data_reader = require("data_reader"),
+        dataflow_repo = dataflow_repo,
+        commit = commit,
+        data_reader = data_reader,
         process = process,
-        funcs = require("funcs"),
-        security = require("security"),
-        execution_frame = require("execution_frame")
+        funcs = funcs,
+        security = security,
+        execution_frame = execution_frame
     }
 end
 
@@ -418,7 +425,6 @@ function methods:output(dataflow_id)
 
         -- Parse JSON content if it's a string
         if type(content) == "string" and data.content_type == consts.CONTENT_TYPE.JSON then
-            local json = require("json")
             local decoded, decode_err = json.decode(content)
             if not decode_err then
                 content = decoded

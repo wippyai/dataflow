@@ -319,6 +319,38 @@ entries:
       refresh_perms: false
 
   # Requirements
+  - name: api_router
+    kind: ns.requirement
+    meta:
+      value_kind: http.router
+      description: "HTTP router the dataflow endpoints answer on"
+    default: app:api
+    targets:
+      - entry: userspace.dataflow.api:cancel_dataflow
+        path: .meta.router
+      - entry: userspace.dataflow.api:cancel_dataflow.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:get_dataflow
+        path: .meta.router
+      - entry: userspace.dataflow.api:get_dataflow.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:get_dataflow_nodes
+        path: .meta.router
+      - entry: userspace.dataflow.api:get_dataflow_nodes.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:list_dataflows
+        path: .meta.router
+      - entry: userspace.dataflow.api:list_dataflows.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:signal_dataflow
+        path: .meta.router
+      - entry: userspace.dataflow.api:signal_dataflow.endpoint
+        path: .meta.router
+      - entry: userspace.dataflow.api:terminate_dataflow
+        path: .meta.router
+      - entry: userspace.dataflow.api:terminate_dataflow.endpoint
+        path: .meta.router
+
   - name: target_db
     kind: ns.requirement
     meta:
@@ -327,6 +359,8 @@ entries:
     targets:
       - entry: userspace.dataflow:target_db
         path: .default
+      - entry: userspace.dataflow.migrations:00_encoding_contract
+        path: ".meta.target_db"
       - entry: userspace.dataflow.migrations:01_create_dataflows_table
         path: ".meta.target_db"
       - entry: userspace.dataflow.migrations:02_create_nodes_table
@@ -350,6 +384,8 @@ entries:
       - entry: userspace.dataflow.migrations:11_diagnostic_commit_age
         path: ".meta.target_db"
       - entry: userspace.dataflow.migrations:12_finished_workflow_handler
+        path: ".meta.target_db"
+      - entry: userspace.dataflow.migrations:13_finished_unowned_age
         path: ".meta.target_db"
       - entry: userspace.dataflow.runner:overseer.service
         path: ".lifecycle.depends_on +="
