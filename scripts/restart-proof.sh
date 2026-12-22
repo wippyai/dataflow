@@ -12,7 +12,7 @@ runtime_pid=""
 restart_wippy="${WIPPY:-wippy}"
 dialect="${DATAFLOW_RESTART_DIALECT:-sqlite}"
 scenario="${DATAFLOW_RESTART_SCENARIO:-rolling}"
-case "$scenario" in rolling|behavior|parallel_tools|stable_prefix|round_children|round_delegate|round_both|round_rerun|round_double_kill|round_yield|round_settle|round_yield_commands|round_artifact|round_command_delegate|round_yield_delegate|round_staggered_children|round_output_only|provider_pause|provider_pause_tool) ;; *) echo "unsupported restart scenario" >&2; exit 1 ;; esac
+case "$scenario" in rolling|behavior|parallel_tools|stable_prefix|round_children|round_delegate|round_both|round_rerun|round_double_kill|round_yield|round_settle|round_yield_commands|round_artifact|round_command_delegate|round_yield_delegate|round_staggered_children|round_output_only|provider_pause|provider_pause_tool|provider_pause_twice) ;; *) echo "unsupported restart scenario" >&2; exit 1 ;; esac
 pg_host="${DATAFLOW_PG_HOST:-127.0.0.1}"
 pg_port="${DATAFLOW_PG_PORT:-5432}"
 pg_database="${DATAFLOW_PG_DATABASE:-dataflow_restart_test}"
@@ -75,9 +75,9 @@ start_runtime() {
             set -- --profile restart_round_children \
                 --override "app:restart_probe.create:method=create_$scenario" \
                 --override "app:restart_probe.observe:method=observe_$scenario" ;;
-        provider_pause_tool)
+        provider_pause_tool|provider_pause_twice)
             set -- --profile restart_provider_pause \
-                --override "app:restart_probe.create:method=create_provider_pause_tool" ;;
+                --override "app:restart_probe.create:method=create_$scenario" ;;
         round_*|provider_pause) set -- --profile "restart_$scenario" ;;
         *) set -- ;;
     esac
@@ -107,7 +107,7 @@ fi
 cd "$test_dir"
 start_runtime restart_create "$phase1_log"
 
-if [ "$scenario" = "provider_pause" ] || [ "$scenario" = "provider_pause_tool" ]; then
+if [ "$scenario" = "provider_pause" ] || [ "$scenario" = "provider_pause_tool" ] || [ "$scenario" = "provider_pause_twice" ]; then
     if [ "$dialect" = "postgres" ]; then
         retry_value() { echo "(n.metadata::jsonb #>> '{func_retry,$1}')"; }
         metric_text="convert_from(store_value, 'UTF8')"
@@ -185,6 +185,8 @@ if [ "$scenario" = "provider_pause" ] || [ "$scenario" = "provider_pause_tool" ]
     wait "$runtime_pid" 2>/dev/null || true
     runtime_pid=""
     [ "$(date +%s)" -lt "$(date -d "$deadline" +%s)" ] || { echo "the wait ended before the kill" >&2; exit 1; }
+    before="$(metric llm_calls)|$(metric tool_attempts)"
+    [ "$before" = "2|1" ] || { echo "the kill missed its window: calls|tool runs = $before" >&2; exit 1; }
 
     start_runtime restart_observe "$phase2_log"
     wait_for "SELECT status FROM dataflows WHERE dataflow_id = '$dataflow_id' AND status LIKE 'completed%';" 600 || {
@@ -194,15 +196,17 @@ if [ "$scenario" = "provider_pause" ] || [ "$scenario" = "provider_pause_tool" ]
     }
     finished=$(date +%s)
     yields=$(query "SELECT COUNT(*) FROM dataflow_data WHERE dataflow_id = '$dataflow_id' AND type = 'node.yield'
-        AND key LIKE '%:retry:2:1';")
+        AND key LIKE '%:retry:2:%';")
     outputs=$(query "SELECT COUNT(*) FROM dataflow_data WHERE dataflow_id = '$dataflow_id' AND type = 'dataflow.output';")
     verdict="$found|$(metric llm_calls)|$(metric tool_attempts)|$yields|$outputs"
-    [ "$verdict" = "completed|3|1|1|1" ] || {
+    expected="completed|3|1|1|1"
+    [ "$scenario" = "provider_pause" ] || expected="completed|4|1|2|1"
+    [ "$verdict" = "$expected" ] || {
         echo "the restart repeated or lost work: status|calls|tool runs|waits|outputs = $verdict" >&2
         exit 1
     }
     [ "$finished" -ge "$(date -d "$deadline" +%s)" ] || { echo "the run resumed before its deadline" >&2; exit 1; }
-    echo "$dialect provider pause restart proof passed: $dataflow_id resumed at $deadline"
+    echo "$dialect $scenario restart proof passed: $dataflow_id $verdict"
     exit 0
 fi
 

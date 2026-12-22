@@ -90,6 +90,7 @@ jobs:
           DATAFLOW_RESTART_SCENARIO=behavior make "$RESTART_TARGET"
           DATAFLOW_RESTART_SCENARIO=provider_pause make "$RESTART_TARGET"
           DATAFLOW_RESTART_SCENARIO=provider_pause_tool make "$RESTART_TARGET"
+          DATAFLOW_RESTART_SCENARIO=provider_pause_twice make "$RESTART_TARGET"
 
   package:
     name: Package dry run
