@@ -279,6 +279,14 @@ function M.create_provider_pause()
     return hold_runtime()
 end
 
+-- The runtime is killed between the effect of a tool and its stored result; the step after it is refused once.
+function M.create_provider_pause_tool()
+    prepare_runtime()
+    create_round_text_workflow({ scenario_id = "provider-pause", mode = "single_tool_then_final",
+        tool_delay_ms = 9000, refusal = { calls = { 2 } } }, nil, { initial_interval = "1s" })
+    return hold_runtime()
+end
+
 local function create_command_delegate(scenario_id, yield_commands, staggered)
     prepare_runtime()
     local db = assert(sql.get("app:db"))
