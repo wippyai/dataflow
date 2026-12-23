@@ -284,7 +284,14 @@ local function maybe_reconcile_distributed(
     local live_nodes = M.node_runner.live_nodes_from_members(members)
 
     if owner_node ~= nil then
-        if live_nodes[owner_node] then
+        local self_pid = type(M.process.pid) == "function" and tostring(M.process.pid()) or nil
+        local self_node = M.node_runner.parse_node_id(self_pid)
+        local current_self_epoch = (self_node and runtime.epoch)
+            and M.node_runner.make_claim_epoch(self_node, runtime.epoch) or nil
+        local stale_same_node_boot = (self_node ~= nil and owner_node == self_node
+            and current_self_epoch ~= nil and owner_epoch ~= current_self_epoch)
+
+        if live_nodes[owner_node] and not stale_same_node_boot then
             -- Distributed owner node is healthy; deliver any pending wake nudge
             -- directly to the live orchestrator PID and otherwise leave it alone.
             if nudge then
@@ -294,6 +301,22 @@ local function maybe_reconcile_distributed(
                 end
             end
             return true, true, nil
+        end
+        if stale_same_node_boot then
+            local existing_pid = select(1, lookup_owner(dataflow_id))
+            if existing_pid then
+                -- Already adopted by a live process in the new runtime.
+                return true, true, nil
+            end
+            logger:info("reclaiming dataflow from previous boot epoch on local node", {
+                dataflow_id = dataflow_id,
+                generation = generation,
+                previous_epoch = owner_epoch,
+                current_epoch = current_self_epoch,
+            })
+            local ok, dispatch_err = dispatch_to_runner(
+                runtime, members, dataflow_id, generation, owner_epoch)
+            return true, ok, dispatch_err
         end
         -- Owner node left the cluster. Confirm no surviving node already hosts it.
         local existing_pid = select(1, lookup_owner(dataflow_id))

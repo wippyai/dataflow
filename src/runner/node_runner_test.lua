@@ -308,6 +308,45 @@ local function run_tests()
             test.eq(observed.sends[2].pid, "{node-3@app:processes|0x03}")
             test.is_nil(observed.sends[2].payload.reclaim_from_epoch)
         end)
+
+        test.it("reclaims previous boot epoch on the same node after restart but leaves current epoch alone", function()
+            local runtime = overseer.new_runtime("boot-ep-2")
+            runtime.runners_scope = {
+                get_members = function() return { "{local@app:processes|0x01}" }, nil end,
+            }
+            overseer.process = {
+                pid = function() return "{local@app:processes|0x02}" end,
+                send = function(pid, topic, payload)
+                    table.insert(observed.sends, { pid = pid, topic = topic, payload = payload })
+                    return true, nil
+                end,
+                registry = {
+                    lookup = function() return nil, "not found" end,
+                },
+            }
+
+            -- Current boot epoch on same node -> left untouched (prevents crash loop)
+            local ok1, err1 = overseer.reconcile_activation(runtime, {
+                dataflow_id = "wf-current-boot",
+                generation = 1,
+                desired_active = true,
+                owner_epoch = "local|boot-ep-2",
+            })
+            test.is_true(ok1); test.is_nil(err1)
+            test.eq(#observed.sends, 0)
+
+            -- Previous boot epoch on same node -> reclaimed immediately
+            local ok2, err2 = overseer.reconcile_activation(runtime, {
+                dataflow_id = "wf-prev-boot",
+                generation = 1,
+                desired_active = true,
+                owner_epoch = "local|boot-ep-1",
+            })
+            test.is_true(ok2); test.is_nil(err2)
+            test.eq(#observed.sends, 1)
+            test.eq(observed.sends[1].topic, node_runner.TOPIC_EXECUTE)
+            test.eq(observed.sends[1].payload.reclaim_from_epoch, "local|boot-ep-1")
+        end)
     end)
 end
 
