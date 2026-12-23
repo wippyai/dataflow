@@ -432,6 +432,7 @@ function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, stri
                     args.activation_generation = generation
                     local spawn_ok, spawn_pid, spawn_err = pcall(function()
                         return M.process.with_context({})
+                            :with_name("dataflow." .. dataflow_id)
                             :with_actor(actor)
                             :with_scope(scope)
                             :spawn_monitored(tostring(M.consts.ORCHESTRATOR), tostring(M.consts.HOST_ID), args)

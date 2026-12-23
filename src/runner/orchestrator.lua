@@ -135,11 +135,11 @@ local function register_orchestrator_name(reg: any, name: string): (any, any)
     return reg.register(name)
 end
 
-local function unregister_orchestrator_name(reg: any, name: string): (any, any)
+local function unregister_orchestrator_name(reg: any, name: string): ()
     if reg.EVENTUAL ~= nil then
-        return reg.unregister(name, reg.EVENTUAL)
+        reg.unregister(name, reg.EVENTUAL)
     end
-    return reg.unregister(name)
+    reg.unregister(name)
 end
 
 local function finish(state, result)
@@ -1276,6 +1276,28 @@ local function run(args, runtime_override: any?)
                 error = "Failed to claim orchestrator ownership: " .. tostring(
                     reg_err or winner_err or "registry returned no owner"),
             }
+        end
+    elseif runtime.process.registry.EVENTUAL ~= nil then
+        -- Named overseer spawn already registered LOCAL atomically; also publish
+        -- in EVENTUAL scope so peer cluster nodes resolve this owner without Raft.
+        local ev_pid = runtime.process.registry.lookup(process_name, runtime.process.registry.EVENTUAL)
+        if not ev_pid then
+            local registered, reg_err = runtime.process.registry.register(
+                process_name, nil, runtime.process.registry.EVENTUAL)
+            if not registered then
+                local winner_pid = runtime.process.registry.lookup(process_name, runtime.process.registry.EVENTUAL)
+                if winner_pid and (not self_pid or tostring(winner_pid) ~= self_pid) then
+                    return duplicate_owner_result(dataflow_id)
+                end
+                if reg_err then
+                    logger:warn("failed to publish eventual orchestrator name", {
+                        dataflow_id = dataflow_id,
+                        error = tostring(reg_err),
+                    })
+                end
+            end
+        elseif self_pid and tostring(ev_pid) ~= self_pid then
+            return duplicate_owner_result(dataflow_id)
         end
     end
     runtime.process.set_options({ trap_links = true, upgradable = false })
