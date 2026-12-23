@@ -164,6 +164,38 @@ entries:
         - process.registry.unregister.consistent
       effect: allow
 
+  - name: root.runner_name
+    kind: security.policy
+    meta:
+      comment: Registers only this node's local Dataflow runner service name.
+    groups:
+      - userspace.dataflow.security:root
+    policy:
+      resources:
+        - dataflow.node_runner
+      actions:
+        - process.registry.register
+        - process.registry.unregister
+      effect: allow
+
+  - name: root.runners_group
+    kind: security.policy
+    meta:
+      comment: Participates in and monitors the module-owned Dataflow runner process group.
+    groups:
+      - userspace.dataflow.security:root
+    policy:
+      resources:
+        - userspace.dataflow.runner:runners
+        - wippy.dataflow:runners
+      actions:
+        - pg.open
+        - pg.join
+        - pg.leave
+        - pg.get_members
+        - pg.monitor
+      effect: allow
+
   - name: root.runtime_epoch
     kind: security.policy
     meta:

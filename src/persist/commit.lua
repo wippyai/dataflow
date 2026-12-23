@@ -43,7 +43,7 @@ function commit.notify_activation(dataflow_id, generation)
     if not generation or generation < 1 or generation % 1 ~= 0 then
         return nil, "Activation generation must be a positive integer"
     end
-    commit._send_process_message("dataflow.overseer", "dataflow.activation.changed", {
+    commit._send_process_message("dataflow.node_runner", "dataflow.activation.changed", {
         dataflow_id = dataflow_id,
         generation = generation,
     })

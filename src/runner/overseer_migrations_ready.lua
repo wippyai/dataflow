@@ -12,6 +12,10 @@ local function run()
     if store_err or stored == false then
         error("failed to establish Dataflow runtime epoch: " .. tostring(store_err))
     end
+    process.send("dataflow.node_runner", "dataflow.activation.changed", {
+        source = "runtime_boot",
+        runtime_epoch = epoch,
+    })
     process.send("dataflow.overseer", "dataflow.activation.changed", {
         source = "runtime_boot",
         runtime_epoch = epoch,

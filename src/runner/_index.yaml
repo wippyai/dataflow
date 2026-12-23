@@ -136,6 +136,58 @@ entries:
       test: wippy.test:test
     method: run_tests
     
+  - name: runners
+    kind: pg.scope
+    meta:
+      comment: Process-group scope tracking every live node runner for distributed workflow execution.
+    lifecycle:
+      auto_start: true
+
+  - name: node_runner
+    kind: process.lua
+    meta:
+      name: Dataflow Node Runner
+      comment: Per-node workflow launcher joining the cluster runner group and executing orchestrators locally.
+      default_host: app:processes
+    source: file://node_runner.lua
+    modules: [time, logger, sql, env, pg]
+    imports:
+      activation_repo: userspace.dataflow.persist:activation_repo
+      commit: userspace.dataflow.persist:commit
+      consts: userspace.dataflow:consts
+      dataflow_repo: userspace.dataflow.persist:dataflow_repo
+      execution_frame: userspace.dataflow:execution_frame
+    method: run
+
+  - name: node_runner.service
+    kind: process.service
+    meta:
+      comment: Runs on every node to launch and monitor distributed workflow orchestrators.
+    process: userspace.dataflow.runner:node_runner
+    host: app:processes
+    lifecycle:
+      depends_on: []
+      auto_start: true
+      security:
+        actor:
+          id: system.dataflow
+        groups:
+          - userspace.dataflow.security:root
+
+  - name: node_runner_test
+    kind: function.lua
+    meta:
+      type: test
+      suite: Workflow
+      group: Workflow
+      comment: Proves round-robin headless dispatch, atomic CAS race safety, and departed-node orphan revival.
+    source: file://node_runner_test.lua
+    imports:
+      test: wippy.test:test
+      node_runner: userspace.dataflow.runner:node_runner
+      overseer: userspace.dataflow.runner:overseer
+    method: run_tests
+
   - name: overseer
     kind: process.lua
     meta:
@@ -143,13 +195,14 @@ entries:
       comment: Reconciles durable activation ownership with exact wake timers and a low-frequency safety scan.
       default_host: app:processes
     source: file://overseer.lua
-    modules: [time, logger, sql, env]
+    modules: [time, logger, sql, env, pg]
     imports:
       activation_repo: userspace.dataflow.persist:activation_repo
       commit: userspace.dataflow.persist:commit
       consts: userspace.dataflow:consts
       dataflow_repo: userspace.dataflow.persist:dataflow_repo
       execution_frame: userspace.dataflow:execution_frame
+      node_runner: userspace.dataflow.runner:node_runner
       overseer_state: userspace.dataflow.runner:overseer_state
     method: run
 

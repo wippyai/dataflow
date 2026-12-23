@@ -1247,13 +1247,22 @@ local function run(args, runtime_override: any?)
         }
     end
 
-    -- A named overseer spawn owns the canonical name before Lua starts. Direct
-    -- synchronous calls claim it here. Resolve ownership before any durable
-    -- state is loaded so competing starts cannot replay the same work.
+    local reclaim_from_node = args and type(args.reclaim_from_node) == "string" and
+        args.reclaim_from_node ~= "" and args.reclaim_from_node or nil
+    local function is_stale_reclaimed_owner(pid_value)
+        if not reclaim_from_node or not pid_value then return false end
+        local node_id = tostring(pid_value):match("^%{?([^@|{}]+)@[^|{}]+|")
+        return node_id == reclaim_from_node
+    end
+
+    -- A named overseer/runner spawn owns the canonical name before Lua starts.
+    -- Direct synchronous calls claim it here. Resolve ownership before any
+    -- durable state is loaded so competing starts cannot replay the same work.
     local process_name = "dataflow." .. dataflow_id
     local self_pid = type(runtime.process.pid) == "function" and tostring(runtime.process.pid()) or nil
     local registered_pid, lookup_err = runtime.process.registry.lookup(process_name)
-    if registered_pid and (not self_pid or tostring(registered_pid) ~= self_pid) then
+    if registered_pid and (not self_pid or tostring(registered_pid) ~= self_pid)
+        and not is_stale_reclaimed_owner(registered_pid) then
         return duplicate_owner_result(dataflow_id)
     end
     if not registered_pid and lookup_err and not registry_name_missing(lookup_err) then
@@ -1263,30 +1272,35 @@ local function run(args, runtime_override: any?)
             error = "Failed to inspect orchestrator ownership: " .. tostring(lookup_err),
         }
     end
-    if not registered_pid then
+    if not registered_pid or is_stale_reclaimed_owner(registered_pid) then
         local registered, reg_err = register_orchestrator_name(runtime.process.registry, process_name)
         if not registered then
             local winner_pid, winner_err = runtime.process.registry.lookup(process_name)
-            if winner_pid and (not self_pid or tostring(winner_pid) ~= self_pid) then
+            if winner_pid and (not self_pid or tostring(winner_pid) ~= self_pid)
+                and not is_stale_reclaimed_owner(winner_pid) then
                 return duplicate_owner_result(dataflow_id)
             end
-            return {
-                success = false,
-                dataflow_id = dataflow_id,
-                error = "Failed to claim orchestrator ownership: " .. tostring(
-                    reg_err or winner_err or "registry returned no owner"),
-            }
+            if not is_stale_reclaimed_owner(winner_pid) then
+                return {
+                    success = false,
+                    dataflow_id = dataflow_id,
+                    error = "Failed to claim orchestrator ownership: " .. tostring(
+                        reg_err or winner_err or "registry returned no owner"),
+                }
+            end
         end
     elseif runtime.process.registry.EVENTUAL ~= nil then
-        -- Named overseer spawn already registered LOCAL atomically; also publish
-        -- in EVENTUAL scope so peer cluster nodes resolve this owner without Raft.
+        -- Named overseer/runner spawn already registered LOCAL atomically; also
+        -- publish in EVENTUAL scope so peer cluster nodes resolve this owner
+        -- without Raft.
         local ev_pid = runtime.process.registry.lookup(process_name, runtime.process.registry.EVENTUAL)
-        if not ev_pid then
+        if not ev_pid or is_stale_reclaimed_owner(ev_pid) then
             local registered, reg_err = runtime.process.registry.register(
                 process_name, nil, runtime.process.registry.EVENTUAL)
             if not registered then
                 local winner_pid = runtime.process.registry.lookup(process_name, runtime.process.registry.EVENTUAL)
-                if winner_pid and (not self_pid or tostring(winner_pid) ~= self_pid) then
+                if winner_pid and (not self_pid or tostring(winner_pid) ~= self_pid)
+                    and not is_stale_reclaimed_owner(winner_pid) then
                     return duplicate_owner_result(dataflow_id)
                 end
                 if reg_err then
@@ -1401,8 +1415,9 @@ local function run(args, runtime_override: any?)
 
     -- The spawn path is already monitored atomically. This notification lets
     -- a synchronous client-owned invocation be adopted by the same overseer;
-    -- it is a latency hint and carries no lifecycle authority.
-    if type(runtime.process.pid) == "function" then
+    -- it is a latency hint and carries no lifecycle authority. Distributed
+    -- runner-owned launches skip this hop so the overseer stays off the hot path.
+    if type(runtime.process.pid) == "function" and not (args and args.managed_by_runner == true) then
         runtime.process.send("dataflow.overseer", "dataflow.activation.changed", {
             dataflow_id = dataflow_id,
             generation = activation_generation,

@@ -1017,7 +1017,7 @@ local function define_tests()
                 test.eq(activation.generation, 1)
                 test.is_true(activation.desired_active)
                 test.eq(count_process_messages(
-                    "dataflow.overseer", "dataflow.activation.changed"), 1)
+                    "dataflow.node_runner", "dataflow.activation.changed"), 1)
                 local message = test.not_nil(mock_calls.process_messages[1]) :: any
                 test.eq(message.payload.dataflow_id, dataflow_id)
                 test.eq(message.payload.generation, 1)
@@ -1028,12 +1028,12 @@ local function define_tests()
                 local second = test.not_nil(second_raw) :: any
                 test.eq(second.generation, 2)
                 test.eq(count_process_messages(
-                    "dataflow.overseer", "dataflow.activation.changed"), 1)
+                    "dataflow.node_runner", "dataflow.activation.changed"), 1)
                 local notified, notify_err = commit.notify_activation(dataflow_id, second.generation)
                 test.is_nil(notify_err)
                 test.is_true(notified)
                 test.eq(count_process_messages(
-                    "dataflow.overseer", "dataflow.activation.changed"), 2)
+                    "dataflow.node_runner", "dataflow.activation.changed"), 2)
             end)
 
             it("does not notify activation when a terminal request is rejected", function()
@@ -1053,7 +1053,7 @@ local function define_tests()
                 test.is_true(activation.terminal)
                 test.is_false(activation.changed)
                 test.eq(count_process_messages(
-                    "dataflow.overseer", "dataflow.activation.changed"), 0)
+                    "dataflow.node_runner", "dataflow.activation.changed"), 0)
             end)
 
             it("returns a committed activation when its notification hint fails", function()
@@ -1139,9 +1139,9 @@ local function define_tests()
                 test.is_nil(err)
                 test.eq(result.activation_generation, 1)
                 test.eq(count_process_messages(
-                    "dataflow.overseer", "dataflow.activation.changed"), 1)
+                    "dataflow.node_runner", "dataflow.activation.changed"), 1)
                 test.eq(count_process_messages(
-                    "dataflow.overseer", "dataflow.activation.changed"), 1)
+                    "dataflow.node_runner", "dataflow.activation.changed"), 1)
 
                 local db = test.not_nil(select(1, sql.get("app:db"))) :: any
                 local rows, query_err = db:query([[
@@ -1161,9 +1161,9 @@ local function define_tests()
                 test.is_nil(duplicate_err)
                 test.eq(duplicate.activation_generation, 1)
                 test.eq(count_process_messages(
-                    "dataflow.overseer", "dataflow.activation.changed"), 1)
+                    "dataflow.node_runner", "dataflow.activation.changed"), 1)
                 test.eq(count_process_messages(
-                    "dataflow.overseer", "dataflow.activation.changed"), 1)
+                    "dataflow.node_runner", "dataflow.activation.changed"), 1)
             end)
 
             it("rejects a terminal-losing signal without leaving an outbox row", function()
