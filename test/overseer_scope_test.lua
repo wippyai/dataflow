@@ -71,6 +71,9 @@ local function run()
     assert_policy("root.process_lookup", { "*" }, { "process.registry.lookup" })
     assert_policy("root.service_name", { "dataflow.overseer" }, {
         "process.registry.register",
+        "process.registry.unregister",
+        "process.registry.register.consistent",
+        "process.registry.unregister.consistent",
     })
     assert_policy("root.runtime_epoch", {
         "userspace.dataflow.env:runtime_epoch",
