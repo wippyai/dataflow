@@ -432,7 +432,6 @@ function M.drive_decision(runtime: Runtime, initial: Decision?): (boolean?, stri
                     args.activation_generation = generation
                     local spawn_ok, spawn_pid, spawn_err = pcall(function()
                         return M.process.with_context({})
-                            :with_name("dataflow." .. dataflow_id)
                             :with_actor(actor)
                             :with_scope(scope)
                             :spawn_monitored(tostring(M.consts.ORCHESTRATOR), tostring(M.consts.HOST_ID), args)
@@ -775,14 +774,80 @@ local function reconcile_or_log(runtime: Runtime, operation: (Runtime) -> (any?,
     end
 end
 
+local function is_already_exists(err: any): boolean
+    if err == nil then return false end
+    local ok, kind = pcall(function() return err:kind() end)
+    if ok and tostring(kind) == "AlreadyExists" then return true end
+    return string.lower(tostring(err)):find("already", 1, true) ~= nil
+end
+
+local function claim_overseer_singleton(events: any): (boolean, string?)
+    local consistent_scope = M.process.registry.CONSISTENT
+    local self_pid = type(M.process.pid) == "function" and tostring(M.process.pid()) or nil
+    local monitor_miss: any = nil
+    while true do
+        local registered, register_err
+        if consistent_scope ~= nil then
+            registered, register_err = M.process.registry.register(NAME, nil, consistent_scope)
+        else
+            registered, register_err = M.process.registry.register(NAME)
+        end
+        if registered and not register_err then
+            return true, nil
+        end
+        if consistent_scope == nil or not is_already_exists(register_err) then
+            error("overseer registration failed: " .. tostring(register_err))
+        end
+        local owner, lookup_err = M.process.registry.lookup(NAME, consistent_scope)
+        if lookup_err and not is_not_found(lookup_err) then
+            error("overseer owner lookup failed: " .. tostring(lookup_err))
+        end
+        if owner then
+            local owner_pid = tostring(owner)
+            if self_pid and owner_pid == self_pid then return true, nil end
+            local monitored, monitor_err = M.process.monitor(owner_pid)
+            if monitor_err or not monitored then
+                if monitor_miss or (monitor_err and not is_not_found(monitor_err)) then
+                    error("overseer monitor failed: " .. tostring(monitor_err or "no acknowledgement"))
+                end
+                monitor_miss = monitor_err or true
+            else
+                logger:info("dataflow overseer standing by behind active owner", { owner_pid = owner_pid })
+                while true do
+                    local result = M.channel.select({ events:case_receive() })
+                    if not result.ok then return false, "cancel" end
+                    local event = result.value
+                    if type(event) == "table" then
+                        if event.kind == M.process.event.CANCEL then
+                            return false, "cancel"
+                        elseif tostring(event.from) == owner_pid and (
+                            event.kind == M.process.event.EXIT or
+                            event.kind == M.process.event.LINK_DOWN or
+                            event.kind == M.process.event.MONITOR_DOWN
+                        ) then
+                            logger:info("active dataflow overseer exited; promoting standby", { previous_owner = owner_pid })
+                            break
+                        end
+                    end
+                end
+                monitor_miss = nil
+            end
+        elseif monitor_miss then
+            error("overseer claim failed after owner exit: " .. tostring(monitor_miss))
+        end
+    end
+end
+
 function M.run(_args: any)
-    local registered, register_err = M.process.registry.register(NAME)
-    if not registered then error("overseer registration failed: " .. tostring(register_err)) end
+    local events = M.process.events()
+    local claimed, stop_reason = claim_overseer_singleton(events)
+    if not claimed then
+        return { status = stop_reason or "stopped" }
+    end
 
     local runtime = M.new_runtime()
     reconcile_or_log(runtime, M.bootstrap)
     local inbox = M.process.inbox()
-    local events = M.process.events()
 
     -- The scan runs every interval; traffic must not postpone it.
     local safety_timer = M.time.after(SAFETY_INTERVAL)

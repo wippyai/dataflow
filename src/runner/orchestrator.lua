@@ -128,9 +128,23 @@ end
 ---@param state table Orchestrator state
 ---@param result table Final orchestration result
 ---@return table result
+local function register_orchestrator_name(reg: any, name: string): (any, any)
+    if reg.EVENTUAL ~= nil then
+        return reg.register(name, nil, reg.EVENTUAL)
+    end
+    return reg.register(name)
+end
+
+local function unregister_orchestrator_name(reg: any, name: string): (any, any)
+    if reg.EVENTUAL ~= nil then
+        return reg.unregister(name, reg.EVENTUAL)
+    end
+    return reg.unregister(name)
+end
+
 local function finish(state, result)
     if TERMINAL_STATUS[state.final_status] then fire_completion_hook(state, result) end
-    state.runtime.process.registry.unregister("dataflow." .. state.dataflow_id)
+    unregister_orchestrator_name(state.runtime.process.registry, "dataflow." .. state.dataflow_id)
     return result
 end
 
@@ -1250,7 +1264,7 @@ local function run(args, runtime_override: any?)
         }
     end
     if not registered_pid then
-        local registered, reg_err = runtime.process.registry.register(process_name)
+        local registered, reg_err = register_orchestrator_name(runtime.process.registry, process_name)
         if not registered then
             local winner_pid, winner_err = runtime.process.registry.lookup(process_name)
             if winner_pid and (not self_pid or tostring(winner_pid) ~= self_pid) then
@@ -1317,7 +1331,7 @@ local function run(args, runtime_override: any?)
                 error = "Failed to disable stale terminal activation: " .. tostring(cleanup_err),
             }
         end
-        runtime.process.registry.unregister("dataflow." .. dataflow_id)
+        unregister_orchestrator_name(runtime.process.registry, "dataflow." .. dataflow_id)
         local metadata = workflow_state:get_dataflow_metadata() or {}
         return {
             success = loaded_status == consts.STATUS.COMPLETED_SUCCESS,
@@ -1343,7 +1357,7 @@ local function run(args, runtime_override: any?)
     local durable_generation = activation and tonumber(activation.generation) or nil
     if not activation or activation.desired_active ~= true or not durable_generation or
         durable_generation < activation_generation then
-        runtime.process.registry.unregister("dataflow." .. dataflow_id)
+        unregister_orchestrator_name(runtime.process.registry, "dataflow." .. dataflow_id)
         return {
             success = true,
             pending = true,

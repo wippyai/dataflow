@@ -159,6 +159,9 @@ entries:
         - dataflow.overseer
       actions:
         - process.registry.register
+        - process.registry.unregister
+        - process.registry.register.consistent
+        - process.registry.unregister.consistent
       effect: allow
 
   - name: root.runtime_epoch
