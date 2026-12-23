@@ -874,7 +874,9 @@ function M.run(_args: any)
         if result.channel == events then
             local event = result.value
             if event.kind == M.process.event.CANCEL then break end
-            if event.kind == M.process.event.EXIT or event.kind == M.process.event.LINK_DOWN then
+            if event.kind == M.process.event.EXIT
+                or event.kind == M.process.event.LINK_DOWN
+                or event.kind == M.process.event.MONITOR_DOWN then
                 local ok, exit_err = M.handle_exit(runtime, event)
                 if not ok then log_flow("orchestrator EXIT reconciliation failed",
                     tostring(event.from or ""), exit_err) end
