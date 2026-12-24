@@ -782,10 +782,30 @@ local function is_already_exists(err: any): boolean
     return string.lower(tostring(err)):find("already", 1, true) ~= nil
 end
 
+local STANDBY_BACKOFF_BASE_MS = 250
+local STANDBY_BACKOFF_MAX_MS = 2000
+
+local function wait_standby_backoff(events: any, attempt: integer): string?
+    local shift = math.min(math.max(attempt - 1, 0), 3)
+    local delay_ms = math.min(STANDBY_BACKOFF_MAX_MS, STANDBY_BACKOFF_BASE_MS * (2 ^ shift))
+    local timer = M.time.after(tostring(delay_ms) .. "ms")
+    while true do
+        local result = M.channel.select({ events:case_receive(), timer:case_receive() })
+        if not result.ok then return "cancel" end
+        if result.channel == timer then return nil end
+        local event = result.value
+        if type(event) == "table" and event.kind == M.process.event.CANCEL then
+            return "cancel"
+        end
+    end
+end
+
 local function claim_overseer_singleton(events: any): (boolean, string?)
     local consistent_scope = M.process.registry.CONSISTENT
     local self_pid = type(M.process.pid) == "function" and tostring(M.process.pid()) or nil
     local monitor_miss: any = nil
+    local last_owner_pid: string? = nil
+    local same_owner_retries = 0
     while true do
         local registered, register_err
         if consistent_scope ~= nil then
@@ -806,6 +826,14 @@ local function claim_overseer_singleton(events: any): (boolean, string?)
         if owner then
             local owner_pid = tostring(owner)
             if self_pid and owner_pid == self_pid then return true, nil end
+            if owner_pid == last_owner_pid then
+                same_owner_retries = same_owner_retries + 1
+                local stop_reason = wait_standby_backoff(events, same_owner_retries)
+                if stop_reason then return false, stop_reason end
+            else
+                last_owner_pid = owner_pid
+                same_owner_retries = 0
+            end
             local monitored, monitor_err = M.process.monitor(owner_pid)
             if monitor_err or not monitored then
                 if monitor_miss or (monitor_err and not is_not_found(monitor_err)) then
@@ -813,7 +841,9 @@ local function claim_overseer_singleton(events: any): (boolean, string?)
                 end
                 monitor_miss = monitor_err or true
             else
-                logger:info("dataflow overseer standing by behind active owner", { owner_pid = owner_pid })
+                if same_owner_retries == 0 then
+                    logger:info("dataflow overseer standing by behind active owner", { owner_pid = owner_pid })
+                end
                 while true do
                     local result = M.channel.select({ events:case_receive() })
                     if not result.ok then return false, "cancel" end
@@ -826,7 +856,9 @@ local function claim_overseer_singleton(events: any): (boolean, string?)
                             event.kind == M.process.event.LINK_DOWN or
                             event.kind == M.process.event.MONITOR_DOWN
                         ) then
-                            logger:info("active dataflow overseer exited; promoting standby", { previous_owner = owner_pid })
+                            if same_owner_retries == 0 then
+                                logger:info("active dataflow overseer exited; promoting standby", { previous_owner = owner_pid })
+                            end
                             break
                         end
                     end
@@ -913,4 +945,5 @@ M.NAME = NAME
 M.TOPIC = TOPIC
 M.duration_until = duration_until
 M.schema_not_ready = schema_not_ready
+M._claim_overseer_singleton = claim_overseer_singleton
 return M
