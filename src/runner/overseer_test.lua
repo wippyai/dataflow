@@ -1141,6 +1141,82 @@ local function run_tests()
             test.is_false(claimed)
             test.eq(reason, "cancel")
         end)
+
+        test.it("retries transient raft leadership errors during singleton claim until leader recovers", function()
+            local register_calls = 0
+            local backoff_delays = {}
+            local events_ch = {
+                case_receive = function(self) return { ch = self } end,
+            }
+            local pending_timer = nil
+
+            overseer.process.pid = function() return "{node-2@app:processes|0x0002b}" end
+            overseer.process.event = {
+                CANCEL = "CANCEL",
+                EXIT = "EXIT",
+                LINK_DOWN = "LINK_DOWN",
+                MONITOR_DOWN = "MONITOR_DOWN",
+            }
+            overseer.process.registry.CONSISTENT = "consistent"
+            overseer.process.registry.register = function()
+                register_calls = register_calls + 1
+                if register_calls == 1 then
+                    return false, errors.new({ kind = errors.UNAVAILABLE, message = "no raft leader", retryable = true })
+                elseif register_calls == 2 then
+                    return false, "not the raft leader"
+                elseif register_calls == 3 then
+                    return false, errors.new({ kind = errors.TIMEOUT, message = "raft commit timed out" })
+                end
+                return true, nil
+            end
+            overseer.time = {
+                after = function(delay)
+                    backoff_delays[#backoff_delays + 1] = delay
+                    pending_timer = {
+                        case_receive = function(self) return { ch = self } end,
+                    }
+                    return pending_timer
+                end,
+            }
+            overseer.channel = {
+                select = function(cases)
+                    if #cases == 2 and pending_timer then
+                        local t = pending_timer
+                        pending_timer = nil
+                        return { ok = true, channel = t, value = true }
+                    end
+                    error("unexpected select call")
+                end,
+            }
+
+            local claimed, reason = overseer._claim_overseer_singleton(events_ch)
+            test.is_true(claimed)
+            test.is_nil(reason)
+            test.eq(register_calls, 4)
+            test.eq(#backoff_delays, 3)
+            test.eq(backoff_delays[1], "250ms")
+            test.eq(backoff_delays[2], "500ms")
+            test.eq(backoff_delays[3], "1000ms")
+        end)
+
+        test.it("fails fast on non-transient singleton registration error", function()
+            local register_calls = 0
+            local events_ch = {
+                case_receive = function(self) return { ch = self } end,
+            }
+
+            overseer.process.pid = function() return "{node-2@app:processes|0x0002b}" end
+            overseer.process.registry.CONSISTENT = "consistent"
+            overseer.process.registry.register = function()
+                register_calls = register_calls + 1
+                return false, errors.new({ kind = errors.PERMISSION_DENIED, message = "policy denied" })
+            end
+
+            local ok, err = pcall(overseer._claim_overseer_singleton, events_ch)
+            test.is_false(ok)
+            test.eq(register_calls, 1)
+            test.is_true(tostring(err):find("policy denied", 1, true) ~= nil)
+        end)
     end)
 end
 
