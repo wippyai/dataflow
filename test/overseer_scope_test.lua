@@ -75,9 +75,33 @@ local function run()
         "process.registry.register.consistent",
         "process.registry.unregister.consistent",
     })
+    assert_policy("root.runner_name", { "dataflow.node_runner" }, {
+        "process.registry.register",
+        "process.registry.unregister",
+    })
+    assert_policy("root.runners_group", {
+        "userspace.dataflow.runner:runners",
+        "wippy.dataflow:runners",
+    }, {
+        "pg.open",
+        "pg.join",
+        "pg.leave",
+        "pg.get_members",
+        "pg.monitor",
+    })
     assert_policy("root.runtime_epoch", {
         "userspace.dataflow.env:runtime_epoch",
     }, { "env.get" })
+
+    local runner_entry, runner_err = registry.get("userspace.dataflow.runner:node_runner.service")
+    test.is_nil(runner_err)
+    test.not_nil(runner_entry)
+    test.not_nil(runner_entry.data)
+    test.not_nil(runner_entry.data.lifecycle)
+    test.not_nil(runner_entry.data.lifecycle.security)
+    local runner_groups = runner_entry.data.lifecycle.security.groups or {}
+    test.eq(#runner_groups, 1)
+    test.eq(tostring(runner_groups[1]), ROOT_GROUP)
 
     local legacy = registry.get("userspace.dataflow.security:root.policy")
     test.is_nil(legacy)

@@ -5,7 +5,9 @@ local commit = require("commit")
 local consts = require("consts")
 local dataflow_repo = require("dataflow_repo")
 local execution_frame = require("execution_frame")
+local node_runner = require("node_runner")
 local overseer_state = require("overseer_state")
+local pg = require("pg")
 local sql = require("sql")
 
 local M = {
@@ -14,9 +16,11 @@ local M = {
     consts = consts,
     dataflow_repo = dataflow_repo,
     execution_frame = execution_frame,
+    node_runner = node_runner,
     overseer_state = overseer_state,
     process = process,
     channel = channel,
+    pg = pg,
     sql = sql,
     time = time,
 }
@@ -65,6 +69,8 @@ type Runtime = {
     known: { [string]: boolean },
     bootstrapped: boolean,
     epoch: string?,
+    runners_scope: any?,
+    runner_cursor: number,
 }
 
 type Nudge = {
@@ -220,7 +226,133 @@ function M.new_runtime(epoch: string?): Runtime
         known = {},
         bootstrapped = false,
         epoch = epoch,
+        runners_scope = nil,
+        runner_cursor = 0,
     }
+end
+
+local function live_runner_members(runtime: Runtime): { string }
+    if not runtime.runners_scope then return {} end
+    local ok, members, err = pcall(function()
+        return runtime.runners_scope:get_members(M.node_runner.GROUP)
+    end)
+    if not ok or err or type(members) ~= "table" then
+        return {}
+    end
+    return members :: { string }
+end
+
+local function dispatch_to_runner(
+    runtime: Runtime,
+    members: { string },
+    dataflow_id: string,
+    generation: number,
+    reclaim_from_epoch: string?
+): (boolean?, string?)
+    local target, next_cursor = M.node_runner.select_runner(members, runtime.runner_cursor)
+    if not target then return false, "no live dataflow runner members" end
+    runtime.runner_cursor = next_cursor
+    local ok, sent, send_err = pcall(M.process.send, target, M.node_runner.TOPIC_EXECUTE, {
+        dataflow_id = dataflow_id,
+        generation = generation,
+        reclaim_from_epoch = reclaim_from_epoch,
+        dispatched_by = NAME,
+    })
+    if not ok or sent == false then
+        return false, not ok and tostring(sent) or tostring(send_err or "runner dispatch failed")
+    end
+    return true, nil
+end
+
+local function maybe_reconcile_distributed(
+    runtime: Runtime,
+    activation: Activation,
+    workflow: Workflow?,
+    nudge: Nudge?
+): (boolean, boolean?, string?)
+    if activation.desired_active ~= true then return false, nil, nil end
+    if workflow and is_terminal(workflow.status) then return false, nil, nil end
+    local dataflow_id = tostring(activation.dataflow_id or "")
+    local generation = tonumber(activation.generation)
+    if dataflow_id == "" or not generation then return false, nil, nil end
+
+    local members = live_runner_members(runtime)
+    if #members == 0 then return false, nil, nil end
+
+    local owner_epoch = activation.owner_epoch
+    local owner_node = owner_epoch and M.node_runner.parse_node_id(owner_epoch) or nil
+    local live_nodes = M.node_runner.live_nodes_from_members(members)
+
+    if owner_node ~= nil then
+        local self_pid = type(M.process.pid) == "function" and tostring(M.process.pid()) or nil
+        local self_node = M.node_runner.parse_node_id(self_pid)
+        local current_self_epoch = (self_node and runtime.epoch)
+            and M.node_runner.make_claim_epoch(self_node, runtime.epoch) or nil
+        local stale_same_node_boot = (self_node ~= nil and owner_node == self_node
+            and current_self_epoch ~= nil and owner_epoch ~= current_self_epoch)
+
+        if live_nodes[owner_node] and not stale_same_node_boot then
+            -- Distributed owner node is healthy; deliver any pending wake nudge
+            -- directly to the live orchestrator PID and otherwise leave it alone.
+            if nudge then
+                local existing_pid = select(1, lookup_owner(dataflow_id))
+                if existing_pid then
+                    pcall(M.process.send, existing_pid, M.consts.MESSAGE_TOPIC.WAKE, nudge)
+                end
+            end
+            return true, true, nil
+        end
+        if stale_same_node_boot then
+            local existing_pid = select(1, lookup_owner(dataflow_id))
+            if existing_pid then
+                -- Already adopted by a live process in the new runtime.
+                return true, true, nil
+            end
+            logger:info("reclaiming dataflow from previous boot epoch on local node", {
+                dataflow_id = dataflow_id,
+                generation = generation,
+                previous_epoch = owner_epoch,
+                current_epoch = current_self_epoch,
+            })
+            local ok, dispatch_err = dispatch_to_runner(
+                runtime, members, dataflow_id, generation, owner_epoch)
+            return true, ok, dispatch_err
+        end
+        -- Owner node left the cluster. Confirm no surviving node already hosts it.
+        local existing_pid = select(1, lookup_owner(dataflow_id))
+        if existing_pid then
+            local existing_node = M.node_runner.parse_node_id(existing_pid)
+            if existing_node and live_nodes[existing_node] then
+                if nudge then
+                    pcall(M.process.send, existing_pid, M.consts.MESSAGE_TOPIC.WAKE, nudge)
+                end
+                return true, true, nil
+            end
+        end
+        logger:info("reviving orphaned dataflow from departed node", {
+            dataflow_id = dataflow_id,
+            generation = generation,
+            departed_node = owner_node,
+        })
+        local ok, dispatch_err = dispatch_to_runner(
+            runtime, members, dataflow_id, generation, owner_epoch)
+        return true, ok, dispatch_err
+    end
+
+    if owner_epoch == nil then
+        local existing_pid = select(1, lookup_owner(dataflow_id))
+        if existing_pid then
+            -- Already running (e.g. direct synchronous client:execute). Let the
+            -- existing overseer_state path adopt or nudge it.
+            return false, nil, nil
+        end
+        local ok, dispatch_err = dispatch_to_runner(
+            runtime, members, dataflow_id, generation, nil)
+        return true, ok, dispatch_err
+    end
+
+    -- Plain single-box UUID owner_epoch; preserve existing overseer_state semantics.
+    return false, nil, nil
 end
 
 local function load_runtime_epoch(): (string?, string?)
@@ -542,6 +674,13 @@ function M.reconcile_activation(
     local generation = tonumber(activation.generation)
     if dataflow_id == "" or not generation then return nil, "activation identity is invalid" end
     if not runtime.epoch then return nil, "runtime epoch is unavailable" end
+
+    local handled, dist_ok, dist_err = maybe_reconcile_distributed(
+        runtime, activation, workflow, nudge)
+    if handled then
+        return dist_ok, dist_err
+    end
+
     runtime.known[dataflow_id] = true
 
     local current = M.overseer_state.owner_for_dataflow(runtime.ownership, dataflow_id)
@@ -871,6 +1010,29 @@ local function claim_overseer_singleton(events: any): (boolean, string?)
     end
 end
 
+local function open_runner_membership(): (any?, any?)
+    if not M.pg or type(M.pg.open) ~= "function" then return nil, nil end
+    local ok, scope, err = pcall(M.pg.open, M.node_runner.SCOPE_ID)
+    if not ok or err or not scope then
+        logger:warn("overseer pg runner scope unavailable; using local fallback", {
+            scope = M.node_runner.SCOPE_ID,
+            error = tostring(ok and err or scope),
+        })
+        return nil, nil
+    end
+    local mon_ok, sub, _, mon_err = pcall(function()
+        return scope:monitor(M.node_runner.GROUP)
+    end)
+    if not mon_ok or mon_err or not sub then
+        logger:warn("overseer pg runner monitor unavailable", {
+            group = M.node_runner.GROUP,
+            error = tostring(mon_ok and mon_err or sub),
+        })
+        return scope, nil
+    end
+    return scope, sub
+end
+
 function M.run(_args: any)
     local events = M.process.events()
     local claimed, stop_reason = claim_overseer_singleton(events)
@@ -879,14 +1041,20 @@ function M.run(_args: any)
     end
 
     local runtime = M.new_runtime()
+    local runners_scope, membership = open_runner_membership()
+    runtime.runners_scope = runners_scope
     reconcile_or_log(runtime, M.bootstrap)
     local inbox = M.process.inbox()
 
     -- The scan runs every interval; traffic must not postpone it.
     local safety_timer = M.time.after(SAFETY_INTERVAL)
+    local membership_ch = membership and membership:channel() or nil
     while true do
         local wake_timer = nil
         local cases = { inbox:case_receive(), events:case_receive(), safety_timer:case_receive() }
+        if membership_ch then
+            table.insert(cases, membership_ch:case_receive())
+        end
 
         local wake, wake_err = M.next_pending_wake()
         if not wake_err and wake then
@@ -903,7 +1071,13 @@ function M.run(_args: any)
 
         local result = M.channel.select(cases)
         if not result.ok then break end
-        if result.channel == events then
+        if membership_ch and result.channel == membership_ch then
+            local event = result.value
+            if type(event) == "table" and event.kind == "member.left" then
+                logger:info("dataflow runner member left cluster; reconciling orphans")
+                reconcile_or_log(runtime, runtime.bootstrapped and M.safety_reconcile or M.bootstrap)
+            end
+        elseif result.channel == events then
             local event = result.value
             if event.kind == M.process.event.CANCEL then break end
             if event.kind == M.process.event.EXIT
@@ -938,6 +1112,8 @@ function M.run(_args: any)
             reconcile_or_log(runtime, runtime.bootstrapped and M.safety_reconcile or M.bootstrap)
         end
     end
+    if membership then pcall(function() membership:close() end) end
+    if runners_scope then pcall(function() runners_scope:release() end) end
     return { status = "shutdown" }
 end
 
