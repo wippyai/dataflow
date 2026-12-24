@@ -1037,6 +1037,110 @@ local function run_tests()
             test.eq(observed.sends[1].pid, "dataflow.overseer")
             test.eq(observed.sends[1].topic, "dataflow.activation.changed")
         end)
+
+        test.it("backs off exponentially on repeated MONITOR_DOWN for same standby owner", function()
+            local owner_pid = "{node-2@app:processes|0x00026}"
+            local register_calls = 0
+            local backoff_delays = {}
+            local events_ch = {
+                case_receive = function(self) return { ch = self } end,
+            }
+            local pending_timer = nil
+
+            overseer.process.pid = function() return "{node-1@app:processes|0x00027}" end
+            overseer.process.event = {
+                CANCEL = "CANCEL",
+                EXIT = "EXIT",
+                LINK_DOWN = "LINK_DOWN",
+                MONITOR_DOWN = "MONITOR_DOWN",
+            }
+            overseer.process.registry.CONSISTENT = "consistent"
+            overseer.process.registry.register = function()
+                register_calls = register_calls + 1
+                if register_calls >= 6 then
+                    return true, nil
+                end
+                return false, errors.new({ kind = errors.ALREADY_EXISTS, message = "already registered" })
+            end
+            overseer.process.registry.lookup = function()
+                return owner_pid, nil
+            end
+            overseer.process.monitor = function()
+                return true, nil
+            end
+            overseer.time = {
+                after = function(delay)
+                    backoff_delays[#backoff_delays + 1] = delay
+                    pending_timer = {
+                        case_receive = function(self) return { ch = self } end,
+                    }
+                    return pending_timer
+                end,
+            }
+            overseer.channel = {
+                select = function(cases)
+                    if #cases == 2 and pending_timer then
+                        local t = pending_timer
+                        pending_timer = nil
+                        return { ok = true, channel = t, value = true }
+                    end
+                    return {
+                        ok = true,
+                        channel = events_ch,
+                        value = { kind = "MONITOR_DOWN", from = owner_pid },
+                    }
+                end,
+            }
+
+            local claimed, reason = overseer._claim_overseer_singleton(events_ch)
+            test.is_true(claimed)
+            test.is_nil(reason)
+            test.eq(#backoff_delays, 4)
+            test.eq(backoff_delays[1], "250ms")
+            test.eq(backoff_delays[2], "500ms")
+            test.eq(backoff_delays[3], "1000ms")
+            test.eq(backoff_delays[4], "2000ms")
+        end)
+
+        test.it("wakes immediately on CANCEL during standby backoff", function()
+            local owner_pid = "{node-2@app:processes|0x00026}"
+            local events_ch = {
+                case_receive = function(self) return { ch = self } end,
+            }
+
+            overseer.process.pid = function() return "{node-1@app:processes|0x00027}" end
+            overseer.process.event = {
+                CANCEL = "CANCEL",
+                EXIT = "EXIT",
+                LINK_DOWN = "LINK_DOWN",
+                MONITOR_DOWN = "MONITOR_DOWN",
+            }
+            overseer.process.registry.CONSISTENT = "consistent"
+            overseer.process.registry.register = function()
+                return false, errors.new({ kind = errors.ALREADY_EXISTS, message = "already registered" })
+            end
+            overseer.process.registry.lookup = function()
+                return owner_pid, nil
+            end
+            overseer.process.monitor = function() return true, nil end
+            overseer.time = {
+                after = function()
+                    return { case_receive = function(self) return { ch = self } end }
+                end,
+            }
+            overseer.channel = {
+                select = function(cases)
+                    if #cases == 2 then
+                        return { ok = true, channel = events_ch, value = { kind = "CANCEL" } }
+                    end
+                    return { ok = true, channel = events_ch, value = { kind = "MONITOR_DOWN", from = owner_pid } }
+                end,
+            }
+
+            local claimed, reason = overseer._claim_overseer_singleton(events_ch)
+            test.is_false(claimed)
+            test.eq(reason, "cancel")
+        end)
     end)
 end
 
