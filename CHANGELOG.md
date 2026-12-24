@@ -5,6 +5,13 @@
 * Preserve an agent node's successful fallback route across iterations and recovery, clearing it when the configured agent or model changes. Requires Agent 0.5.5 or later.
 * Wake an existing orchestrator when it claims a signal generation. A clean exit that released an older generation no longer fails newly activated work; actual owner crashes still fail without restarting the workflow.
 
+## [0.7.54](https://github.com/wippyai/dataflow/compare/v0.7.53...v0.7.54) (2026-12-24)
+
+
+### Features
+
+* **runner:** distribute workflow execution across pg.scope node runners ([#198](https://github.com/wippyai/dataflow/issues/198)) ([33a7b6c](https://github.com/wippyai/dataflow/commit/33a7b6c8f0e7282b52dff5ffd7c07ac73c550bca))
+
 ## [0.7.53](https://github.com/wippyai/dataflow/compare/v0.7.52...v0.7.53) (2026-12-24)
 
 
