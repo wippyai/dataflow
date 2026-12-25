@@ -347,6 +347,38 @@ local function run_tests()
             test.eq(observed.sends[1].topic, node_runner.TOPIC_EXECUTE)
             test.eq(observed.sends[1].payload.reclaim_from_epoch, "local|boot-ep-1")
         end)
+
+        test.it("reclaims peer activation when peer restarted and registry owner is absent past grace", function()
+            local runtime = overseer.new_runtime("boot-ep-2")
+            runtime.runners_scope = {
+                get_members = function()
+                    return { "{node-1@app:processes|0x01}", "{node-2@app:processes|0x02}" }, nil
+                end,
+            }
+            overseer.process = {
+                pid = function() return "{node-1@app:processes|0x09}" end,
+                send = function(pid, topic, payload)
+                    table.insert(observed.sends, { pid = pid, topic = topic, payload = payload })
+                    return true, nil
+                end,
+                registry = {
+                    lookup = function() return nil, "not found" end,
+                },
+            }
+
+            -- Stale peer activation whose updated_at is past grace -> reclaimed
+            local ok1, err1 = overseer.reconcile_activation(runtime, {
+                dataflow_id = "wf-peer-restarted",
+                generation = 2,
+                desired_active = true,
+                owner_epoch = "node-2|old-boot-ep",
+                updated_at = "2020-01-01T00:00:00Z",
+            })
+            test.is_true(ok1); test.is_nil(err1)
+            test.eq(#observed.sends, 1)
+            test.eq(observed.sends[1].topic, node_runner.TOPIC_EXECUTE)
+            test.eq(observed.sends[1].payload.reclaim_from_epoch, "node-2|old-boot-ep")
+        end)
     end)
 end
 

@@ -264,6 +264,22 @@ local function dispatch_to_runner(
     return true, nil
 end
 
+local PEER_ORPHAN_GRACE_NS = 10 * 1000 * 1000 * 1000
+
+local function is_older_than_grace(timestamp: string?): boolean
+    if type(timestamp) ~= "string" or timestamp == "" then return false end
+    if not M.time or type(M.time.parse) ~= "function" or type(M.time.now) ~= "function" then
+        return false
+    end
+    local parsed, err = M.time.parse(M.time.RFC3339NANO, timestamp)
+    if err or not parsed then
+        parsed, err = M.time.parse(M.time.RFC3339, timestamp)
+    end
+    if err or not parsed then return false end
+    local elapsed = M.time.now():sub(parsed):nanoseconds()
+    return elapsed >= PEER_ORPHAN_GRACE_NS
+end
+
 local function maybe_reconcile_distributed(
     runtime: Runtime,
     activation: Activation,
@@ -294,11 +310,27 @@ local function maybe_reconcile_distributed(
         if live_nodes[owner_node] and not stale_same_node_boot then
             -- Distributed owner node is healthy; deliver any pending wake nudge
             -- directly to the live orchestrator PID and otherwise leave it alone.
-            if nudge then
-                local existing_pid = select(1, lookup_owner(dataflow_id))
-                if existing_pid then
+            -- If a peer node restarted quickly with a new boot epoch before
+            -- reclaim, its pre-restart orchestrator is absent from the registry
+            -- past the propagation grace window and must be reclaimed.
+            local existing_pid = select(1, lookup_owner(dataflow_id))
+            if existing_pid then
+                if nudge then
                     pcall(M.process.send, existing_pid, M.consts.MESSAGE_TOPIC.WAKE, nudge)
                 end
+                return true, true, nil
+            end
+            if self_node ~= nil and owner_node ~= self_node
+                and is_older_than_grace(activation.updated_at) then
+                logger:info("reclaiming orphaned dataflow whose peer owner is absent after grace window", {
+                    dataflow_id = dataflow_id,
+                    generation = generation,
+                    owner_node = owner_node,
+                    owner_epoch = owner_epoch,
+                })
+                local ok, dispatch_err = dispatch_to_runner(
+                    runtime, members, dataflow_id, generation, owner_epoch)
+                return true, ok, dispatch_err
             end
             return true, true, nil
         end
@@ -924,6 +956,25 @@ end
 local STANDBY_BACKOFF_BASE_MS = 250
 local STANDBY_BACKOFF_MAX_MS = 2000
 
+local function is_transient_registry_error(err: any): boolean
+    if err == nil then return false end
+    local kind_ok, kind = pcall(function() return err:kind() end)
+    if kind_ok and (tostring(kind) == "Unavailable" or tostring(kind) == "Timeout") then
+        return true
+    end
+    local retry_ok, retryable = pcall(function() return err:retryable() end)
+    if retry_ok and retryable == true then return true end
+    local msg = string.lower(tostring(err))
+    return msg:find("no raft leader", 1, true) ~= nil
+        or msg:find("not the raft leader", 1, true) ~= nil
+        or msg:find("leadership", 1, true) ~= nil
+        or msg:find("not available", 1, true) ~= nil
+        or msg:find("not a managed member", 1, true) ~= nil
+        or msg:find("unavailable", 1, true) ~= nil
+        or msg:find("timeout", 1, true) ~= nil
+        or msg:find("timed out", 1, true) ~= nil
+end
+
 local function wait_standby_backoff(events: any, attempt: integer): string?
     local shift = math.min(math.max(attempt - 1, 0), 3)
     local delay_ms = math.min(STANDBY_BACKOFF_MAX_MS, STANDBY_BACKOFF_BASE_MS * (2 ^ shift))
@@ -945,6 +996,7 @@ local function claim_overseer_singleton(events: any): (boolean, string?)
     local monitor_miss: any = nil
     local last_owner_pid: string? = nil
     local same_owner_retries = 0
+    local transient_retries = 0
     while true do
         local registered, register_err
         if consistent_scope ~= nil then
@@ -955,13 +1007,37 @@ local function claim_overseer_singleton(events: any): (boolean, string?)
         if registered and not register_err then
             return true, nil
         end
+        if consistent_scope ~= nil and not is_already_exists(register_err)
+            and is_transient_registry_error(register_err) then
+            transient_retries = transient_retries + 1
+            if transient_retries == 1 then
+                logger:info("dataflow overseer registration deferred during cluster transition; retrying", {
+                    error = tostring(register_err),
+                })
+            end
+            local stop_reason = wait_standby_backoff(events, transient_retries)
+            if stop_reason then return false, stop_reason end
+            goto continue_claim
+        end
         if consistent_scope == nil or not is_already_exists(register_err) then
             error("overseer registration failed: " .. tostring(register_err))
         end
         local owner, lookup_err = M.process.registry.lookup(NAME, consistent_scope)
         if lookup_err and not is_not_found(lookup_err) then
+            if is_transient_registry_error(lookup_err) then
+                transient_retries = transient_retries + 1
+                if transient_retries == 1 then
+                    logger:info("dataflow overseer owner lookup deferred during cluster transition; retrying", {
+                        error = tostring(lookup_err),
+                    })
+                end
+                local stop_reason = wait_standby_backoff(events, transient_retries)
+                if stop_reason then return false, stop_reason end
+                goto continue_claim
+            end
             error("overseer owner lookup failed: " .. tostring(lookup_err))
         end
+        transient_retries = 0
         if owner then
             local owner_pid = tostring(owner)
             if self_pid and owner_pid == self_pid then return true, nil end
@@ -975,6 +1051,12 @@ local function claim_overseer_singleton(events: any): (boolean, string?)
             end
             local monitored, monitor_err = M.process.monitor(owner_pid)
             if monitor_err or not monitored then
+                if monitor_err and is_transient_registry_error(monitor_err) then
+                    transient_retries = transient_retries + 1
+                    local stop_reason = wait_standby_backoff(events, transient_retries)
+                    if stop_reason then return false, stop_reason end
+                    goto continue_claim
+                end
                 if monitor_miss or (monitor_err and not is_not_found(monitor_err)) then
                     error("overseer monitor failed: " .. tostring(monitor_err or "no acknowledgement"))
                 end
@@ -1007,6 +1089,7 @@ local function claim_overseer_singleton(events: any): (boolean, string?)
         elseif monitor_miss then
             error("overseer claim failed after owner exit: " .. tostring(monitor_miss))
         end
+        ::continue_claim::
     end
 end
 
