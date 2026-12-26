@@ -200,6 +200,23 @@ local function define_tests()
             test.eq(stats.data, 0)
             test.eq(stats.commits, 1)
         end)
+        it("prunes aged iteration.result and iteration.error on terminal flows while protecting active flows", function()
+            local terminal_id = flow("completed")
+            local active_id = flow("running")
+            for _, target in ipairs({ terminal_id, active_id }) do
+                insert("dataflow_data", { data_id = uuid.v7(), dataflow_id = target,
+                    type = "iteration.result", content = "iter-res", created_at = old })
+                insert("dataflow_data", { data_id = uuid.v7(), dataflow_id = target,
+                    type = "iteration.error", content = "iter-err", created_at = old })
+            end
+            local stats, err = sweeper.run(db, { days = 30 })
+            test.is_nil(err)
+            -- terminal_id had 2 base diagnostics + iteration.result + iteration.error = 4
+            test.eq(stats.data, 4)
+            test.eq(count("dataflow_data", terminal_id), 4)
+            -- active_id keeps all 6 base rows + both iteration rows = 8
+            test.eq(count("dataflow_data", active_id), 8)
+        end)
     end)
 end
 

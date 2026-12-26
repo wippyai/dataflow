@@ -253,6 +253,20 @@ entries:
       migration: wippy.migration:migration
     method: migrate
 
+  - name: 14_diagnostic_iteration_age
+    kind: function.lua
+    meta:
+      type: migration
+      tags: [dataflows, retention, indexes]
+      description: Include iteration.result and iteration.error in the diagnostic data age index.
+      depends_on: [ns:wippy.migration, userspace.dataflow.migrations:13_finished_unowned_age]
+      target_db: app:db
+      timestamp: "2026-12-26T00:00:00Z"
+    source: file://14_diagnostic_iteration_age.lua
+    imports:
+      migration: wippy.migration:migration
+    method: migrate
+
   - name: migration_10_test
     kind: function.lua
     meta:
@@ -268,5 +282,6 @@ entries:
       migration_05: userspace.dataflow.migrations:05_create_dataflow_commits_table
       diagnostic_data: userspace.dataflow.migrations:10_diagnostic_data_age
       diagnostic_commits: userspace.dataflow.migrations:11_diagnostic_commit_age
+      diagnostic_iteration: userspace.dataflow.migrations:14_diagnostic_iteration_age
       sweeper: userspace.dataflow.retention:sweeper
     method: run_tests
