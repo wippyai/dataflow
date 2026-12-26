@@ -3,8 +3,8 @@ local dataflow_repo = require("dataflow_repo")
 
 local M = {}
 
--- Keep this allowlist aligned with the partial index in migration 10.
-local DIAGNOSTICS = "('cycle.state','cycle.function_result','node.input','node.yield','node.yield.result','parallel.progress')"
+-- Keep this allowlist aligned with the partial index in migration 14.
+local DIAGNOSTICS = "('cycle.state','cycle.function_result','iteration.error','iteration.result','node.input','node.yield','node.yield.result','parallel.progress')"
 local TERMINAL = "('completed','failed','cancelled','terminated')"
 
 function M.validate(options)

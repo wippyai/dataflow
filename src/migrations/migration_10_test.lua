@@ -5,6 +5,7 @@ local sweeper = require("sweeper")
 local historical = { require("migration_01"), require("migration_02"), require("migration_03"), require("migration_05") }
 local diagnostic_data = require("diagnostic_data")
 local diagnostic_commits = require("diagnostic_commits")
+local diagnostic_iteration = require("diagnostic_iteration")
 
 local function define_tests()
     describe("Populated diagnostic migration", function()
@@ -40,7 +41,7 @@ local function define_tests()
                 local oldest = "'2000-01-01T00:00:00Z'"
                 write("INSERT INTO dataflows(dataflow_id,actor_id,type,status,created_at,updated_at) VALUES ('" .. id
                     .. "','fixture','fixture','completed'," .. oldest .. "," .. oldest .. ")")
-                for _, kind in ipairs({ "node.input", "dataflow.output" }) do
+                for _, kind in ipairs({ "node.input", "iteration.result", "iteration.error", "dataflow.output" }) do
                     write("INSERT INTO dataflow_data(data_id,dataflow_id,type,content,created_at) VALUES ('" .. uuid.v7()
                         .. "','" .. id .. "','" .. kind .. "','fixture'," .. oldest .. ")")
                 end
@@ -48,17 +49,19 @@ local function define_tests()
                 migrate(diagnostic_data)
                 test.eq(tonumber(run("SELECT COUNT(*) AS n FROM " .. index_source .. " = 'idx_diagnostic_commit_age'")[1].n), 0)
                 migrate(diagnostic_commits)
+                migrate(diagnostic_iteration)
                 migrate(diagnostic_data)
                 migrate(diagnostic_commits)
+                migrate(diagnostic_iteration)
                 local indexes = run("SELECT COUNT(*) AS n FROM " .. index_source .. " IN ('idx_diagnostic_data_age','idx_diagnostic_commit_age')")
                 test.eq(tonumber(indexes[1].n), 2)
-                test.eq(tonumber(run("SELECT COUNT(*) AS n FROM dataflow_data")[1].n), 2)
+                test.eq(tonumber(run("SELECT COUNT(*) AS n FROM dataflow_data")[1].n), 4)
                 local column_count = postgres and "information_schema.columns WHERE table_schema=current_schema() AND table_name='dataflows'"
                     or "pragma_table_info('dataflows')"
                 test.eq(tonumber(run("SELECT COUNT(*) AS n FROM " .. column_count)[1].n), 10)
                 local result, sweep_err = sweeper.run(db, { days = 30 })
                 test.is_nil(sweep_err)
-                test.eq(result.data, 1)
+                test.eq(result.data, 3)
                 test.eq(run("SELECT type FROM dataflow_data")[1].type, "dataflow.output")
                 test.eq(tonumber(run("SELECT COUNT(*) AS n FROM dataflows")[1].n), 1)
             end)
