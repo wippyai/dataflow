@@ -213,7 +213,7 @@ entries:
     process: userspace.dataflow.runner:overseer
     host: app:processes
     lifecycle:
-      depends_on: [userspace.dataflow.runner:runners]
+      depends_on: [userspace.dataflow.runner:runners, userspace.dataflow.runner:node_runner.service]
       auto_start: true
       security:
         actor:

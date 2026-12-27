@@ -5,7 +5,9 @@ local ROOT_GROUP = "userspace.dataflow.security:root"
 
 local RUNNERS = "userspace.dataflow.runner:runners"
 local SERVICE_DEPENDENCIES = {
-    ["overseer.service"] = { "app:db", "app:processes", RUNNERS },
+    ["overseer.service"] = {
+        "app:db", "app:processes", "userspace.dataflow.runner:node_runner.service", RUNNERS,
+    },
     ["node_runner.service"] = { RUNNERS },
 }
 
