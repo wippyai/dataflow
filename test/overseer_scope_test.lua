@@ -3,6 +3,14 @@ local test = require("test")
 
 local ROOT_GROUP = "userspace.dataflow.security:root"
 
+local RUNNERS = "userspace.dataflow.runner:runners"
+local SERVICE_DEPENDENCIES = {
+    ["overseer.service"] = {
+        "app:db", "app:processes", "userspace.dataflow.runner:node_runner.service", RUNNERS,
+    },
+    ["node_runner.service"] = { RUNNERS },
+}
+
 local function list(value)
     if type(value) == "table" then return value end
     return { value }
@@ -28,8 +36,8 @@ local function assert_policy(name, resources, actions)
     end
 end
 
-local function run()
-    local entry, err = registry.get("userspace.dataflow.runner:overseer.service")
+local function assert_service(name, dependencies)
+    local entry, err = registry.get("userspace.dataflow.runner:" .. name)
     test.is_nil(err)
     test.not_nil(entry)
     test.not_nil(entry.data)
@@ -40,10 +48,16 @@ local function run()
     test.eq(#groups, 1)
     test.eq(tostring(groups[1]), ROOT_GROUP)
 
-    local dependencies = entry.data.lifecycle.requires or entry.data.lifecycle.depends_on or {}
-    test.eq(#dependencies, 2)
-    test.eq(tostring(dependencies[1]), "app:processes")
-    test.eq(tostring(dependencies[2]), "app:db")
+    local declared = {}
+    for _, id in ipairs(entry.data.lifecycle.requires or entry.data.lifecycle.depends_on or {}) do
+        table.insert(declared, tostring(id))
+    end
+    table.sort(declared)
+    assert_values(declared, dependencies)
+end
+
+local function run()
+    for name, dependencies in pairs(SERVICE_DEPENDENCIES) do assert_service(name, dependencies) end
 
     assert_policy("root.database", { "app:db" }, { "db.get" })
     assert_policy("root.authority_settings", {
