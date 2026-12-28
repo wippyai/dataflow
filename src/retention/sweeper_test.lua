@@ -3,6 +3,7 @@ local sql = require("sql")
 local uuid = require("uuid")
 local time = require("time")
 local sweeper = require("sweeper")
+local retention_service = require("retention_service")
 
 local function define_tests()
     describe("Native diagnostic retention", function()
@@ -216,6 +217,67 @@ local function define_tests()
             test.eq(count("dataflow_data", terminal_id), 4)
             -- active_id keeps all 6 base rows + both iteration rows = 8
             test.eq(count("dataflow_data", active_id), 8)
+        end)
+        it("accepts small retention windows such as 1 day", function()
+            local config, err = sweeper.validate({ days = "1", finished_days = "1", batch_size = "500" })
+            test.is_nil(err)
+            test.eq(config.days, 1)
+            test.eq(config.finished_days, 1)
+            test.eq(config.batch_size, 500)
+        end)
+        it("reclaims SQLite pages after sweep without error and no-ops cleanly on PostgreSQL", function()
+            local id = flow("completed")
+            local stats, err = sweeper.run(db, { days = 30 })
+            test.is_nil(err)
+            test.is_true(sweeper.removed(stats))
+
+            local dialect = tostring(db:type())
+            local reclaimed = retention_service.reclaim_sqlite(db)
+            if dialect == "sqlite" then
+                test.is_true(reclaimed)
+            else
+                test.is_false(reclaimed)
+            end
+
+            -- Verify exact SQLite PRAGMA sequence and strict PostgreSQL no-op via stub handles.
+            local sqlite_calls = {}
+            local fake_sqlite = {
+                type = function() return sql.type.SQLITE, nil end,
+                execute = function(_self, statement)
+                    sqlite_calls[#sqlite_calls + 1] = statement
+                    return { rows_affected = 0 }, nil
+                end,
+            }
+            test.is_true(retention_service.reclaim_sqlite(fake_sqlite))
+            test.eq(#sqlite_calls, 2)
+            test.eq(sqlite_calls[1], "PRAGMA incremental_vacuum(2048)")
+            test.eq(sqlite_calls[2], "PRAGMA wal_checkpoint(PASSIVE)")
+
+            local pg_calls = 0
+            local fake_postgres = {
+                type = function() return sql.type.POSTGRES, nil end,
+                execute = function()
+                    pg_calls = pg_calls + 1
+                    return nil, "must not execute on postgres"
+                end,
+            }
+            test.is_false(retention_service.reclaim_sqlite(fake_postgres))
+            test.eq(pg_calls, 0)
+
+            -- Errors in incremental_vacuum are guarded and do not skip wal_checkpoint.
+            local guarded_calls = {}
+            local failing_sqlite = {
+                type = function() return "sqlite", nil end,
+                execute = function(_self, statement)
+                    guarded_calls[#guarded_calls + 1] = statement
+                    if #guarded_calls == 1 then error("busy") end
+                    return { rows_affected = 0 }, nil
+                end,
+            }
+            test.is_false(retention_service.reclaim_sqlite(failing_sqlite))
+            test.eq(#guarded_calls, 2)
+            test.eq(guarded_calls[2], "PRAGMA wal_checkpoint(PASSIVE)")
+            test.eq(count("dataflow_commits", id), 2)
         end)
     end)
 end

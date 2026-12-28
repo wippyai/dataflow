@@ -445,6 +445,37 @@ function commit.tx_execute(tx, dataflow_id, op_id, commands, options)
                 return nil, "Failed to release blocked commit claim: " .. release_err
             end
         end
+    elseif #commit_ids > 0 then
+        -- Strip outbox payload and metadata once commands have been applied
+        -- into dataflow_nodes/dataflow_data. Retaining commit_id and op_id
+        -- preserves replay fencing and last_commit_id without duplicating
+        -- multi-KB payloads on disk for the retention window.
+        local chunk_size = 500
+        for first = 1, #commit_ids, chunk_size do
+            local last = math.min(first + chunk_size - 1, #commit_ids)
+            local strip_q = sql.builder.update("dataflow_commits")
+                :set("payload", "{}")
+                :set("metadata", "{}")
+                :where("dataflow_id = ?", dataflow_id)
+                :where("op_id = ?", op_id)
+            if first == last then
+                strip_q = strip_q:where("commit_id = ?", commit_ids[first])
+            else
+                local placeholders = {}
+                local chunk_ids = {}
+                for idx = first, last do
+                    placeholders[#placeholders + 1] = "?"
+                    chunk_ids[#chunk_ids + 1] = commit_ids[idx]
+                end
+                strip_q = strip_q:where(
+                    "commit_id IN (" .. table.concat(placeholders, ", ") .. ")",
+                    unpack(chunk_ids))
+            end
+            local _, strip_err = strip_q:run_with(tx):exec()
+            if strip_err then
+                return nil, "Failed to strip applied commit payload: " .. strip_err
+            end
+        end
     end
 
     -- Add commit_ids to result for reference
