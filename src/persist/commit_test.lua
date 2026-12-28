@@ -240,8 +240,8 @@ local function define_tests()
             return count
         end
 
-        local function get_commit_op_id(tx, commit_id)
-            local query = sql.builder.select("op_id")
+        local function get_commit_row(tx, commit_id)
+            local query = sql.builder.select("op_id", "payload", "metadata")
                 :from("dataflow_commits")
                 :where("commit_id = ?", commit_id)
                 :limit(1)
@@ -252,7 +252,12 @@ local function define_tests()
                 error("Failed to load commit row: " .. err)
             end
 
-            return rows[1] and rows[1].op_id or nil
+            return rows[1]
+        end
+
+        local function get_commit_op_id(tx, commit_id)
+            local row = get_commit_row(tx, commit_id)
+            return row and row.op_id or nil
         end
 
         describe("publish_updates", function()
@@ -828,12 +833,113 @@ local function define_tests()
 
                 local verify_db = test.not_nil(select(1, sql.get("app:db"))) :: any
                 local rows, query_err = verify_db:query(rebind(
-                    "SELECT op_id FROM dataflow_commits WHERE commit_id = ?",
+                    "SELECT op_id, payload FROM dataflow_commits WHERE commit_id = ?",
                     select(1, verify_db:type())), { commit_id })
                 verify_db:release()
                 test.is_nil(query_err)
                 test.eq(#rows, 1)
                 test.is_nil(rows[1].op_id)
+                local decoded_payload, decode_err = json.decode(rows[1].payload)
+                test.is_nil(decode_err)
+                test.eq(decoded_payload.commands[1].type, "NOT_A_DATAFLOW_COMMAND")
+            end)
+
+            it("strips applied commit payload and metadata while preserving replay fencing, last_commit_id, and pending rows", function()
+                local resources = setup_test_resources()
+                local tx = get_test_transaction()
+                local db_type = select(1, tx:db_type())
+                local op_id = uuid.v7()
+                local commit_id_1 = uuid.v7()
+                local commit_id_2 = uuid.v7()
+                local pending_commit_id = uuid.v7()
+                local big_content = string.rep("payload-bloat-", 256)
+                local now_ts = time.now():format(time.RFC3339NANO)
+
+                local function seed_commit(cid, key, content, meta)
+                    local payload_json = json.encode({
+                        op_id = op_id,
+                        commands = {
+                            {
+                                type = ops.COMMAND_TYPES.CREATE_DATA,
+                                payload = {
+                                    data_type = "strip_test_data",
+                                    key = key,
+                                    content = content,
+                                },
+                            },
+                        },
+                    })
+                    local _, insert_err = sql.builder.insert("dataflow_commits")
+                        :set_map({
+                            commit_id = cid,
+                            dataflow_id = resources.dataflow_id,
+                            op_id = sql.as.null(),
+                            payload = payload_json,
+                            metadata = json.encode(meta),
+                            created_at = now_ts,
+                        })
+                        :run_with(tx)
+                        :exec()
+                    test.is_nil(insert_err)
+                end
+
+                seed_commit(commit_id_1, "k1", big_content, { source = "worker-1" })
+                seed_commit(commit_id_2, "k2", big_content, { source = "worker-2" })
+                seed_commit(pending_commit_id, "k3", "still-pending", { source = "pending" })
+
+                local apply_commands = {
+                    { type = consts.COMMAND.APPLY_COMMIT, payload = { commit_id = commit_id_1 } },
+                    { type = consts.COMMAND.APPLY_COMMIT, payload = { commit_id = commit_id_2 } },
+                }
+
+                local result, err = commit.tx_execute(tx, resources.dataflow_id, op_id, apply_commands, { publish = false })
+                test.is_nil(err)
+                test.not_nil(result)
+                test.is_true(result.changes_made)
+                test.eq(#result.commit_ids, 2)
+
+                -- Applied commits retain op_id for replay fencing but have empty payload and metadata.
+                for _, cid in ipairs({ commit_id_1, commit_id_2 }) do
+                    local row = get_commit_row(tx, cid)
+                    test.not_nil(row)
+                    test.eq(row.op_id, op_id)
+                    local decoded_payload = json.decode(row.payload)
+                    local decoded_meta = json.decode(row.metadata)
+                    test.is_nil(next(decoded_payload))
+                    test.is_nil(next(decoded_meta))
+                end
+
+                -- dataflows.last_commit_id is preserved and points to the latest applied commit.
+                local flows, flow_err = tx:query(rebind(
+                    "SELECT last_commit_id FROM dataflows WHERE dataflow_id = ?",
+                    db_type), { resources.dataflow_id })
+                test.is_nil(flow_err)
+                test.eq(flows[1].last_commit_id, commit_id_2)
+
+                -- Materialized data in dataflow_data kept the full content.
+                test.eq(count_rows(tx, "dataflow_data", {
+                    { "dataflow_id = ?", resources.dataflow_id },
+                    { "type = ?", "strip_test_data" },
+                }), 2)
+
+                -- Replaying the stripped commits is still idempotently fenced.
+                local replay, replay_err = commit.tx_execute(tx, resources.dataflow_id, uuid.v7(), apply_commands, { publish = false })
+                test.is_nil(replay_err)
+                test.is_false(replay.changes_made)
+                test.eq(#(replay.skipped_commit_ids :: any), 2)
+                test.eq(count_rows(tx, "dataflow_data", {
+                    { "dataflow_id = ?", resources.dataflow_id },
+                    { "type = ?", "strip_test_data" },
+                }), 2)
+
+                -- Pending commit (op_id IS NULL) retains its full payload and metadata.
+                local pending_row = get_commit_row(tx, pending_commit_id)
+                test.not_nil(pending_row)
+                test.is_nil(pending_row.op_id)
+                local pending_payload = json.decode(pending_row.payload)
+                local pending_meta = json.decode(pending_row.metadata)
+                test.eq(pending_payload.commands[1].payload.content, "still-pending")
+                test.eq(pending_meta.source, "pending")
             end)
 
             it("releases a stale generation-fenced commit claim", function()
@@ -864,7 +970,7 @@ local function define_tests()
                         commit_id, dataflow_id, op_id, payload, metadata, created_at
                     ) VALUES (?, ?, NULL, ?, ?, ?)
                 ]], db_type), {
-                    commit_id, resources.dataflow_id, payload_json, "{}", now_ts,
+                    commit_id, resources.dataflow_id, payload_json, '{"reason":"blocked"}', now_ts,
                 })
                 test.is_nil(insert_err)
 
@@ -877,7 +983,12 @@ local function define_tests()
                     }, { publish = false })
                 test.is_nil(execute_err)
                 test.is_false((result.results[1] :: any).completed)
-                test.is_nil(get_commit_op_id(tx, commit_id))
+                local blocked_row = get_commit_row(tx, commit_id)
+                test.is_nil(blocked_row.op_id)
+                local blocked_payload = json.decode(blocked_row.payload)
+                local blocked_meta = json.decode(blocked_row.metadata)
+                test.eq(blocked_payload.commands[1].type, ops.COMMAND_TYPES.COMPLETE_WORKFLOW)
+                test.eq(blocked_meta.reason, "blocked")
                 local flows, flow_err = tx:query(rebind(
                     "SELECT last_commit_id FROM dataflows WHERE dataflow_id = ?",
                     db_type), { resources.dataflow_id })

@@ -6,8 +6,50 @@ local sweeper = require("sweeper")
 
 local M = {}
 
+local SQLITE_VACUUM_PAGES = 2048
+
 local function read(name)
     return env.get("userspace.dataflow.env:" .. name)
+end
+
+local function is_sqlite(dialect)
+    return dialect == sql.type.SQLITE or tostring(dialect) == "sqlite"
+end
+
+function M.reclaim_sqlite(db)
+    if not db then return false end
+    local ok_type, dialect, type_err = pcall(function() return db:type() end)
+    if not ok_type then
+        logger:warn("SQLite reclaim skipped: failed to inspect database dialect", { error = tostring(dialect) })
+        return false
+    end
+    if type_err then
+        logger:warn("SQLite reclaim skipped: failed to inspect database dialect", { error = tostring(type_err) })
+        return false
+    end
+    if not is_sqlite(dialect) then
+        return false
+    end
+
+    local ok_vacuum, vacuum_res, vacuum_err = pcall(function()
+        return db:execute("PRAGMA incremental_vacuum(" .. tostring(SQLITE_VACUUM_PAGES) .. ")")
+    end)
+    if not ok_vacuum then
+        logger:warn("SQLite incremental_vacuum failed", { error = tostring(vacuum_res) })
+    elseif vacuum_err then
+        logger:warn("SQLite incremental_vacuum failed", { error = tostring(vacuum_err) })
+    end
+
+    local ok_ckpt, ckpt_res, ckpt_err = pcall(function()
+        return db:execute("PRAGMA wal_checkpoint(PASSIVE)")
+    end)
+    if not ok_ckpt then
+        logger:warn("SQLite wal_checkpoint failed", { error = tostring(ckpt_res) })
+    elseif ckpt_err then
+        logger:warn("SQLite wal_checkpoint failed", { error = tostring(ckpt_err) })
+    end
+
+    return ok_vacuum and not vacuum_err and ok_ckpt and not ckpt_err
 end
 
 function M.run()
@@ -51,6 +93,9 @@ function M.run()
                             return true
                         end
                         local stats, sweep_err = sweeper.run(db, config, yield_batch)
+                        if not cancelled and not sweep_err and sweeper.removed(stats) then
+                            M.reclaim_sqlite(db)
+                        end
                         db:release()
                         if cancelled then return end
                         if sweep_err then

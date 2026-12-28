@@ -20,6 +20,7 @@ entries:
     imports:
       test: wippy.test:test
       sweeper: userspace.dataflow.retention:sweeper
+      retention_service: userspace.dataflow.retention:process
     method: run_tests
 
   - name: finished_workflow_test
