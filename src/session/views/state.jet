@@ -726,8 +726,11 @@
 
             getNodeTypeAndStatus(node) {
                 const customIcon = this.getNodeIcon(node);
+                // A failed or cancelled node shows its status icon in place of its type icon.
+                // The cycle type icon (ti-refresh) in red looked like a node that was still running.
+                const showStatusIcon = !customIcon || node.status === 'failed' || node.status === 'cancelled';
                 let iconClass = customIcon || 'ti ti-circle-dot';
-                if (!customIcon) {
+                if (showStatusIcon) {
                     if (node.status === 'completed') iconClass = 'ti ti-circle-check';
                     else if (node.status === 'failed') iconClass = 'ti ti-circle-x';
                     else if (node.status === 'cancelled') iconClass = 'ti ti-circle-minus';

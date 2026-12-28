@@ -50,6 +50,17 @@ test('the state is read once each time the connection is back', async () => {
     assert.equal(requests.length, 2)
 })
 
+test('a failed or cancelled node shows its status icon in place of its type icon', async () => {
+    const { component } = await open([[]])
+    const icon = status => component.getNodeTypeAndStatus({
+        node_id: 'cycle-1', type: 'userspace.dataflow.node.cycle:cycle', status,
+    }).iconClass
+    assert.equal(icon('failed'), 'ti ti-circle-x')
+    assert.equal(icon('cancelled'), 'ti ti-circle-minus')
+    assert.equal(icon('running'), 'ti ti-refresh')
+    assert.equal(icon('completed'), 'ti ti-refresh')
+})
+
 test('a closed view listens to nothing', async () => {
     const { component, listeners } = await open([[]])
     assert.deepEqual([...listeners.keys()].sort(), ['@reconnect', 'dataflow:run-1'])
